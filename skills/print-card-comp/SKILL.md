@@ -20,9 +20,9 @@ description: "Generate print-ready design comps for cards and small print materi
 
 ### Prerequisites
 
-- **Python deps**: `pip install -r requirements.txt`（`segno` + `Pillow`）
-  - pip が SSL エラーを出す環境では `--trusted-host pypi.org --trusted-host files.pythonhosted.org` を付ける
-  - PEP 668（externally-managed）環境では `pip install --user` か、システムを汚さないなら `python3 -m venv --system-site-packages` の仮想環境に入れる
+- **実行環境**: [uv](https://docs.astral.sh/uv/) が必須。Python スクリプトは `uv run` で起動し、手動の `pip install` や venv は使わない
+  - `gen_qr.py`（`segno`）は先頭の PEP 723 ヘッダーで依存を宣言済み。`uv run -q scripts/gen_qr.py ...` が自動で解決する（正本は PEP 723 ヘッダー。`requirements.txt` は参照用の写し）
+  - `card_compose.py` を import する案件ごとの `compose.py`（Pillow が必要）は、先頭に PEP 723 ヘッダーを書いて `uv run -q compose.py` で実行する（Phase 4-5 の例を参照）
 - **背景画像生成スキル**（いずれか or 両方。比較生成すると採用率が上がる）:
   - `gen-nanobanana-images`（Gemini / Nano Banana 系。`GEMINI_API_KEY` 必要）
   - `gpt-image-2`（ChatGPT サブスク経由。`codex login` 済みであること）
@@ -66,7 +66,7 @@ description: "Generate print-ready design comps for cards and small print materi
 ### Phase 2: QR 生成（URL がある場合）
 
 ```bash
-python3 <SKILL_DIR>/scripts/gen_qr.py \
+uv run -q <SKILL_DIR>/scripts/gen_qr.py \
   --url "https://example.com/" \
   --out ~/Downloads/<project>/ \
   --name QR
@@ -101,6 +101,10 @@ python3 <SKILL_DIR>/scripts/gen_qr.py \
 案件ごとの合成スクリプトは**成果物フォルダに `compose.py` として保存する**（再現性・後からの座標調整のため）。
 
 ```python
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["pillow>=10.0.0"]
+# ///
 import sys; sys.path.insert(0, "<SKILL_DIR>/scripts")
 from card_compose import (
     new_canvas, cover, tc, tx, fit_font, tate, pc, panel, badge,
@@ -108,6 +112,8 @@ from card_compose import (
 )
 # 採用パターンの layout-patterns.md コードスケッチを出発点に、表裏を組む
 ```
+
+実行は `uv run -q compose.py`（先頭の PEP 723 ヘッダーが依存を解決する。`python3 compose.py` の直呼びはしない）。ヘッダーを書かずに一時的に走らせるなら `uv run -q --with "pillow>=10.0.0" compose.py`。
 
 ### Phase 5.5: セルフレビュー（AI が目視して修正）
 

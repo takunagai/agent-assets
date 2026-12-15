@@ -7,7 +7,7 @@
 Edit an existing image with a text prompt describing the desired changes.
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Change the sky to a dramatic sunset with orange and purple clouds" \
   -i original_photo.jpg \
   -o ./output
@@ -18,7 +18,7 @@ python3 scripts/generate_image.py \
 Edit or blend multiple images in a single prompt (all models):
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Create a double exposure blending the portrait with the landscape" \
   -i portrait.jpg landscape.jpg \
   -m pro \
@@ -47,7 +47,7 @@ Apply the visual style, color palette, or composition from reference images to n
 ### Generate with Style Reference
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A mountain landscape at dawn. Soft pastel colors." \
   -r style_painting.png \
   -o ./output
@@ -58,7 +58,7 @@ python3 scripts/generate_image.py \
 Combine input image editing with style reference:
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Repaint this photograph in the reference artistic style" \
   -i photo.jpg \
   -r style_reference.png \
@@ -70,7 +70,7 @@ python3 scripts/generate_image.py \
 Use multiple references for blending styles:
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Combine the lighting from the first reference with the color palette from the second" \
   -r lighting_ref.jpg palette_ref.jpg \
   -o ./output

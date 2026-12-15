@@ -1,15 +1,21 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#     "segno>=1.5.2",
+# ]
+# ///
 """Generate a print-ready QR code (PNG + SVG) with segno.
 
 印刷物カンプ用の QR コードを生成する。誤り訂正は印刷向けに既定 Q、
 入稿用にベクター (SVG) も併せて出力する。
 
 Usage:
-    python3 gen_qr.py --url "https://example.com/" --out ~/Downloads/proj --name QR
-    python3 gen_qr.py --url "https://example.com/" --out . --error h --scale 24
+    uv run -q gen_qr.py --url "https://example.com/" --out ~/Downloads/proj --name QR
+    uv run -q gen_qr.py --url "https://example.com/" --out . --error h --scale 24
 
-Dependencies: segno (see ../requirements.txt). pip が SSL エラーを出す環境では
-    pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org segno
+Dependencies: segno。上の PEP 723 ヘッダーが正本で、uv run が自動で解決する
+（../requirements.txt は参照用）。
 """
 import argparse
 import os
@@ -37,8 +43,8 @@ def main() -> int:
         import segno
     except ImportError:
         print(
-            "segno が見つかりません。`pip install -r requirements.txt` を実行してください。\n"
-            "SSL エラー時: pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org segno",
+            "segno が見つかりません。`uv run -q gen_qr.py ...` で実行してください"
+            "（依存はスクリプト先頭の PEP 723 ヘッダーで宣言済み）。",
             file=sys.stderr,
         )
         return 1

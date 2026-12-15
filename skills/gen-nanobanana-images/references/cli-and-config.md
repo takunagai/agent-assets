@@ -16,7 +16,7 @@
 ### High-Quality Generation (Pro)
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A futuristic cityscape at sunset with neon lights reflecting on wet streets. Wide shot, 16:9 cinematic framing. Volumetric lighting." \
   -m pro \
   -a 16:9 \
@@ -27,7 +27,7 @@ python3 scripts/generate_image.py \
 ### With Text Rendering (Pro recommended)
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p 'A coffee shop storefront with a wooden sign reading "BREW & BLOOM" in elegant serif font.' \
   -m pro \
   -o ./output
@@ -38,7 +38,7 @@ python3 scripts/generate_image.py \
 Generate multiple image variations from the same prompt in one execution:
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A red apple on a white marble surface. Soft studio lighting. Photorealistic." \
   -N 3 \
   -o ./output

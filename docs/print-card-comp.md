@@ -32,11 +32,11 @@
 ## セットアップ
 
 ```bash
-# 依存（segno + Pillow）
-pip install -r ~/.claude/skills/print-card-comp/requirements.txt
-# SSL エラー時:
-# pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org segno Pillow
-# PEP 668（externally-managed）時: pip install --user ... か venv（--system-site-packages）で
+# uv を導入済みであること（https://docs.astral.sh/uv/）。依存は uv run が自動で解決する:
+#   gen_qr.py          … 先頭の PEP 723 ヘッダーで segno を宣言済み
+#   card_compose.py    … import 専用。案件ごとの compose.py の先頭に PEP 723 ヘッダー（pillow）を書く
+# requirements.txt は参照用の写し。手動の pip install・venv は使わない
+uv --version
 ```
 
 - 背景生成に使う `gen-nanobanana-images`（要 `GEMINI_API_KEY`）か `gpt-image-2`（要 `codex login`）のどちらかを用意。
@@ -63,11 +63,11 @@ pip install -r ~/.claude/skills/print-card-comp/requirements.txt
 
 ```bash
 # QR（印刷向け・PNG + SVG）
-python3 ~/.claude/skills/print-card-comp/scripts/gen_qr.py \
+uv run -q ~/.claude/skills/print-card-comp/scripts/gen_qr.py \
   --url "https://example.com/" --out ~/Downloads/proj --name QR --error q
 
 # 合成ヘルパの動作確認（デモ 3 枚: 名刺グリッド・縦書き・2 色刷り + 検版線）
-python3 ~/.claude/skills/print-card-comp/scripts/card_compose.py --demo-out /tmp/pcc-demo
+uv run -q --with "pillow>=10.0.0" ~/.claude/skills/print-card-comp/scripts/card_compose.py --demo-out /tmp/pcc-demo
 ```
 
 ## 注意・制限

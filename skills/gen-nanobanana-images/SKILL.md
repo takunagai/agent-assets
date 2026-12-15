@@ -12,7 +12,7 @@ Generate and edit images using Google's Nano Banana series (GA): Flash2/Nano Ban
 ### Prerequisites
 
 - **API Key**: `GEMINI_API_KEY` or `GOOGLE_API_KEY` environment variable (get at https://aistudio.google.com/apikey)
-- **Dependencies**: `pip install -U "google-genai>=2.11.0" Pillow` (see `requirements.txt`). SDK **>= 2.11.0 required** — the skill uses the Interactions API (`client.interactions.create`), and 2.11.0 is the first release whose interactions transform reliably accepts multiple input blocks (image + text).
+- **Runtime**: [uv](https://docs.astral.sh/uv/) required. Run the script with `uv run -q scripts/generate_image.py ...`; dependencies (`google-genai>=2.11.0`, `Pillow`) are declared in the script's PEP 723 header, which is the source of truth (`requirements.txt` is kept for reference only). No manual `pip install` needed. SDK **>= 2.11.0 required** — the skill uses the Interactions API (`client.interactions.create`), and 2.11.0 is the first release whose interactions transform reliably accepts multiple input blocks (image + text).
 
 ## Workflow Decision Tree
 
@@ -172,7 +172,7 @@ Generate a new image from a text prompt.
 ### Basic Generation (Flash2 — default)
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A red apple on a white marble surface. Soft studio lighting. Photorealistic." \
   -o ~/Downloads/<名前>
 ```
@@ -197,14 +197,10 @@ python3 scripts/generate_image.py \
 | Rate limit / 5xx | Script classifies by `status_code` and auto-retries with backoff (max 3) |
 | 4K timeout | Auto-adjusted to 420s when `--image-size 4K` |
 | Old-format session cannot be continued | The session predates the Interactions API; start a new one with `-c` |
-| Import error | Run `pip install -U "google-genai>=2.11.0" Pillow` |
+| Import error | Run via `uv run -q scripts/generate_image.py ...` (do not call `python3` directly; dependencies come from the PEP 723 header) |
 
 For detailed error codes and API specifications, see `references/api-reference.md`.
 
 ## Dependencies
 
-```bash
-pip install -r requirements.txt
-# or directly:
-pip install -U "google-genai>=2.11.0" Pillow
-```
+Dependencies are declared in the PEP 723 header of `scripts/generate_image.py` (`google-genai>=2.11.0`, `Pillow>=10.0.0`) and resolved automatically by `uv run`. `requirements.txt` mirrors them for reference; keep the two in sync when bumping versions.

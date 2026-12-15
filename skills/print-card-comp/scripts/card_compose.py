@@ -28,7 +28,7 @@ import して使う:
     保存(350dpi 付与)   : save(base, path)
 
 直接実行するとデモカードを 3 枚書き出し、依存とフォント・新ヘルパの動作を確認できる:
-    python3 card_compose.py --demo-out /tmp/pcc-demo
+    uv run -q --with "pillow>=10.0.0" card_compose.py --demo-out /tmp/pcc-demo
 
 フォント: 既定は macOS のヒラギノ。別 OS では FONT_CANDIDATES を差し替えるか、
 環境変数 PRINT_CARD_FONT_MINCHO / _GOTHIC_W3 / _GOTHIC_W6 / _MARU で上書きする。

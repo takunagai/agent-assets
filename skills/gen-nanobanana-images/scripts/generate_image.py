@@ -1,4 +1,11 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#     "google-genai>=2.11.0",
+#     "Pillow>=10.0.0",
+# ]
+# ///
 """Nano Banana Image Generation CLI.
 
 Generate and edit images using Google Gemini image models
@@ -995,7 +1002,7 @@ def main():
     except ImportError:
         _fail(
             "Error: google-genai package is not installed.",
-            '  Install with: pip install -U "google-genai>=2.11.0" Pillow',
+            '  Run via uv (dependencies are declared in the script header): uv run scripts/generate_image.py ...',
         )
 
     # --list-models は --prompt 不要で実行可能

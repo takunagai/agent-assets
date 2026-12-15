@@ -74,7 +74,7 @@ source ~/.zshrc   # 既存セッションに反映（新規ターミナルでは
 python3 -c "import os; print(bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')))"
 ```
 
-> **注**: Claude Code をシェルプロファイルを読み込まない構成（サンドボックス等）で使っている場合は、この方法が効かないことがあります。その場合は方法 B、または実行時に `GEMINI_API_KEY="..." python3 ...` と直接渡してください。
+> **注**: Claude Code をシェルプロファイルを読み込まない構成（サンドボックス等）で使っている場合は、この方法が効かないことがあります。その場合は方法 B、または実行時に `GEMINI_API_KEY="..." uv run -q scripts/generate_image.py ...` と直接渡してください。
 
 **方法 B: `.env` を手動で読み込む**
 
@@ -82,18 +82,15 @@ python3 -c "import os; print(bool(os.environ.get('GEMINI_API_KEY') or os.environ
 
 ```bash
 set -a; source .env; set +a
-python3 scripts/generate_image.py ...
+uv run -q scripts/generate_image.py ...
 ```
 
-### 3. 依存パッケージをインストール
+### 3. 依存パッケージ（uv が自動で解決）
 
-```bash
-pip install -U "google-genai>=2.11.0" Pillow
-```
+実行には [uv](https://docs.astral.sh/uv/) が必要です。依存（`google-genai>=2.11.0`・`Pillow`）は `scripts/generate_image.py` 先頭の PEP 723 ヘッダーで宣言済みで、`uv run -q scripts/generate_image.py ...` が初回に自動で用意します。手動の `pip install` は不要です（`requirements.txt` は参照用の写しで、正本は PEP 723 ヘッダー）。
 
 **SDK は 2.11.0 以上が必須**です。本スキルは Interactions API（`client.interactions.create`）で画像を生成しており、2.11.0 は画像＋テキストの複数入力ブロックを確実に受け付ける最初のリリースだからです。
 
-> **注**: macOS の Homebrew Python では `pip3 install -U --break-system-packages "google-genai>=2.11.0"` のように `--break-system-packages` が必要になる場合があります。
 
 | パッケージ | 説明 |
 |-----------|------|
@@ -135,7 +132,7 @@ cp -r gen-nanobanana-images ~/.claude/skills/
 
 ```bash
 # 利用可能なモデルを確認
-python3 scripts/generate_image.py --list-models
+uv run -q scripts/generate_image.py --list-models
 ```
 
 ---
@@ -523,83 +520,83 @@ generate_image.py のヘルプを表示して。
 
 ```bash
 # テキストから画像生成（Flash2 — デフォルト）
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A red apple on white background" -o ./output
 
 # Flash2 で 4K・超縦長生成
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A tall lighthouse on a cliff" -a 1:8 -s 4K -o ./output
 
 # Flash2 で 512px アイコン生成
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A cute app icon of a smiling sun" -s 512px -o ./output
 
 # Pro モデルで 4K 生成
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A futuristic cityscape at sunset" -m pro -s 4K -a 16:9 -o ./output
 
 # 3枚のバリエーションを一括生成
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A red apple on white background" -N 3 -o ./output
 
 # 名前付きで4バリエーション → city.png, city_v2.png, city_v3.png, city_v4.png
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Cityscape at sunset" -n city -N 4 -o ./output
 
 # 画像編集
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Make the sky sunset orange" -i photo.jpg -o ./output
 
 # 複数画像の同時編集（全モデル対応）
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Blend into double exposure" -i portrait.jpg landscape.jpg -o ./output
 
 # スタイルリファレンスで新規生成
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A mountain landscape" -r style.png -o ./output
 
 # 入力画像 + スタイルリファレンス
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Repaint in this style" -i photo.jpg -r style.png -o ./output
 
 # 複数リファレンスのスタイルブレンド
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Combine lighting and color palette" -r light.jpg palette.jpg -o ./output
 
 # スタイルリファレンス + バリエーション
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Flower painting in this style" -r style.png -N 3 -o ./output
 
 # マルチターン開始（全モデル対応）
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A cozy cabin in the woods" -c -o ./output
 
 # マルチターン継続
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Add snow on the roof" --session ./output/session_xxx.json -o ./output
 
 # Google 検索連携（flash2/pro）
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Accurate diagram of human heart" -g -o ./output
 
 # Image Search 連携（flash2 のみ）
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Latest iPhone model photo" --image-search -o ./output
 
 # Image Search + Google Search 同時使用（flash2 のみ）
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Photo of the latest Tesla model" --image-search -g -o ./output
 
 # テキスト入り画像（日本語）
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p 'A sign reading "ようこそ" in bold letters' -m pro -o ./output
 
 # Lite モデルで最速・最安のドラフト生成（1K 専用）
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Quick draft sketch" -m lite -o ./output
 
 # 利用可能モデル一覧
-python3 scripts/generate_image.py --list-models
+uv run -q scripts/generate_image.py --list-models
 ```
 
 ### パラメータ一覧
@@ -700,8 +697,8 @@ python3 scripts/generate_image.py --list-models
 | 旧形式セッションは継続できない | `history` キー方式（`generate_content` 世代）のセッションは非対応。`-c` で新規セッションを開始 |
 | セッションファイルの形式が不正 | v2 形式のキー欠落・JSON 破損。`-c` で新規セッションを開始 |
 | セッション継続時に 404 エラー | サーバー側の保持期限切れの可能性（Paid Tier 55日 / Free Tier 1日）。`-c` で新規セッションを開始 |
-| パッケージ未インストール / Import error | `pip install -U "google-genai>=2.11.0" Pillow` |
-| `python` が見つからない | macOS では `python3` を使用 |
+| パッケージ未インストール / Import error | `python3` 直呼びをやめ、`uv run -q scripts/generate_image.py ...` で実行（依存は PEP 723 ヘッダーから解決） |
+| `uv` が見つからない | uv を導入（https://docs.astral.sh/uv/ ）。`python` / `python3` の直呼びは使わない |
 | config.json が無視される | スキルディレクトリ直下（`SKILL.md` と同階層）に配置されているか確認。表にないキーは警告のうえ無視される |
 
 終了コード: `0` 正常 / `1` 引数・環境エラー（API キー未設定、不正なパラメータ、ファイル不備など） / `2` 生成失敗（API エラー、画像が返らない） / `130` ユーザー中断（Ctrl-C）。

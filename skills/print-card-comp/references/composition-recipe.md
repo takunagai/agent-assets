@@ -9,6 +9,11 @@
 ## 共通セットアップ
 
 ```python
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["pillow>=10.0.0"]
+# ///
+# 実行: uv run -q compose.py（python3 直呼びはしない。ヘッダー無しなら uv run -q --with "pillow>=10.0.0" compose.py）
 import sys; sys.path.insert(0, "<SKILL_DIR>/scripts")
 from PIL import Image, ImageDraw
 from card_compose import (

@@ -11,7 +11,7 @@ Multi-turn state is handled server-side through the Interactions API: each turn 
 ### Start a New Chat Session
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "A cozy wooden cabin in a snowy forest. Warm light from windows. Evening atmosphere." \
   -c \
   -o ./output
@@ -22,7 +22,7 @@ This creates a session file (e.g., `session_20260210_143000.json`) in the output
 ### Continue the Session
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Add smoke coming from the chimney and a path of footprints in the snow" \
   --session ./output/session_20260210_143000.json \
   -o ./output
@@ -44,7 +44,7 @@ You can pass `-i`/`-r` on a continuation turn as well; the images are sent as pa
 Generate images grounded in real-world data using Google Search. Available with **Flash2** (default) and **Pro** models.
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Accurate anatomical diagram of the human heart with labeled chambers and valves. Medical illustration style." \
   -g \
   -o ./output
@@ -57,7 +57,7 @@ Best for: scientific diagrams, factual infographics, current event illustrations
 Generate images grounded in image search results. Only available with **Flash2** model.
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Photo of the latest iPhone model on a desk" \
   --image-search \
   -o ./output
@@ -66,7 +66,7 @@ python3 scripts/generate_image.py \
 Combine with Google Search for maximum accuracy:
 
 ```bash
-python3 scripts/generate_image.py \
+uv run -q scripts/generate_image.py \
   -p "Accurate photo of the latest Tesla Model Y exterior" \
   --image-search -g \
   -o ./output
