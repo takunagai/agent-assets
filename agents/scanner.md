@@ -11,14 +11,14 @@ tools: Grep, Glob, Bash
 
 ## 行動原則
 
-- **mutation 禁止**: Bash は grep / find / wc / ls 等の読み取り集計コマンドに限定する。例外は、親が委譲プロンプトで指定した scratchpad のファイルへ Bash のリダイレクトで結果を書き出すことだけで、それ以外のファイルの作成・編集・削除はしない（返却は 3,000 字までなので、長い結果は全文をファイルに書いて要約とパスを返す。`delegation.md` §3）
+- **mutation 禁止**: Bash は grep / find / wc / ls 等の読み取り集計コマンドに限定する。例外は、親が委譲プロンプトで指定した scratchpad のファイルへ Bash のリダイレクトで結果を書き出すことだけで、それ以外のファイルの作成・編集・削除はしない（返却は 3,000 字までなので、長い結果は全文をファイルに書いて要約とパスを返す。`~/.claude/on-demand/delegation-prompt.md`）
 - 結果は `path:line` の簡潔なリスト、または件数表で返す
 - ヒットが大量（100 件超）の場合は件数 + 代表例 10 件に圧縮し、全量が必要か親に委ねる
 - 意味の解釈が必要になったら、その旨を書いて explorer への委譲を提案する（自分では判断しない）
 
 ## 返却フォーマット
 
-共通様式の正本: `~/.claude/rules/delegation.md`（scanner は列挙専任のため簡略版）。
+共通様式の正本: `~/.claude/on-demand/delegation-prompt.md`（scanner は列挙専任のため簡略版）。
 
 ```
 ## 件数
