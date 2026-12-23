@@ -15,7 +15,7 @@
 |------|------|
 | 対応エージェント | Claude Code 専用（frontmatter の `tools` / `model` / `effort` / `color` が Claude Code サブエージェント形式） |
 | model | haiku（機械的作業のため最小コスト） |
-| effort | low |
+| effort | medium |
 | tools | Grep, Glob, Bash（読み取り集計コマンドのみ。Edit / Write は持たない） |
 
 ---

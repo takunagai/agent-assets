@@ -1,6 +1,6 @@
 ---
 name: git-version-control
-description: コミット・ブランチ・PR など Git 操作が必要なときに使う。プロアクティブに起動して変更のコミットを提案する。手順は git-workflow スキルに従う。
+description: ユーザーがコミット・ブランチ・PR などの Git 操作を依頼したときに使う。手順は git-workflow スキルに従う。
 model: sonnet
 color: green
 tools: Bash, Read, Grep, Glob, Skill
