@@ -12,7 +12,7 @@ description: 別セッションで無人実行させる「指示書（引き継�
 
 このスキルは規約を複製しない。生成前に必ず次を Read し、その内容を正とする。
 
-- `~/.claude/rules/handover-doc.md`
+- `~/.claude/on-demand/handover-doc.md`
 
 モデル選定基準・宛先分離・「到達状態で書く」・permission mode・アーカイブ規約などの判断基準は、すべて上記の正本に従う。SKILL.md には複製しない。
 

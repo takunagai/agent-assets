@@ -30,7 +30,7 @@ skills/handover-scaffold/
     └── 指示書.md                # 単発・バッチ共通の指示書テンプレート
 ```
 
-> このスキルは規約を複製しません。生成前に必ず正本 `~/.claude/rules/handover-doc.md` を読み、その内容に従います（モデル選定基準・宛先分離・permission mode・アーカイブ規約など）。
+> このスキルは規約を複製しません。生成前に必ず正本 `~/.claude/on-demand/handover-doc.md` を読み、その内容に従います（モデル選定基準・宛先分離・permission mode・アーカイブ規約など）。
 
 ---
 
@@ -66,4 +66,4 @@ skills/handover-scaffold/
 
 ## 詳細
 
-判断基準・アーカイブ規約の全文は正本 `~/.claude/rules/handover-doc.md` を、テンプレートの実体はスキル本体の `templates/` を参照してください。
+判断基準・アーカイブ規約の全文は正本 `~/.claude/on-demand/handover-doc.md` を、テンプレートの実体はスキル本体の `templates/` を参照してください。
