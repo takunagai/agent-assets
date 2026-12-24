@@ -29,7 +29,7 @@ To render text within images, wrap the text in **double quotation marks**:
 - `A coffee cup with "PREMIUM BLEND" written on it` (correct)
 - `A coffee cup with PREMIUM BLEND written on it` (may fail or distort)
 
-Pro model produces the most accurate text rendering; Flash2 is good; Lite is basic.
+Use nb3 for text rendering by default; switch to Pro only when text or fine detail breaks with nb3. Lite is basic.
 
 Always **verify rendered text after generation** by opening the image (Read tool). Misrendered characters — especially Japanese — are common. If text is garbled, regenerate with the text wrapped in `「」`/quotes and shortened, or overlay it afterward in Figma/Photoshop.
 
@@ -49,11 +49,16 @@ Example constraint string: `Avoid: low quality, blurry, deformed hands, watermar
 
 ## Model-Specific Tips
 
-**Flash2 (Nano Banana 2, Recommended)** - Supports detailed prompts (3-5 sentences). Best balance of quality, speed, and features. Use `--image-search` for product/real-world object accuracy. Supports ultra-wide/tall ratios (1:4, 4:1, 1:8, 8:1) for banners and tall visuals. Use `512px` size for icons and thumbnails.
+**nb3 (Nano Banana 3, Recommended)** - Supports detailed prompts (3-5 sentences). The default for most work. Use `--image-search` for product/real-world object accuracy. Supports ultra-wide/tall ratios (1:4, 4:1, 1:8, 8:1) for banners and tall visuals.
 
-**Pro (Nano Banana Pro)** - Use detailed prompts (3-6 sentences). Specify technical details for best results. Ideal for final production images with maximum text rendering accuracy. Only model with official style-reference slots (up to 3).
+**Pro (Nano Banana Pro)** - Use detailed prompts (3-6 sentences). Specify technical details for best results. Use it when you need the official style-reference slots (up to 3) or consistency across 5 persons, or when text or fine detail breaks with nb3.
 
-**Lite (Nano Banana 2 Lite)** - Fastest (sub-2s) and cheapest ($0.0336/image, 1K only). Keep prompts concise; ideal for rapid draft iteration and high-volume batches. No search grounding — describe factual details explicitly in the prompt.
+**Lite (Nano Banana 2 Lite)** - Fastest (1K only; same 1K price as nb3). Keep prompts concise; suited to quick drafts, not to multiple reference images or multi-turn editing. No search grounding — describe factual details explicitly in the prompt.
+
+**All models (official Best Practices)**:
+
+- State what the image is for (e.g. "a logo for a high-end skincare brand" rather than "a logo").
+- For scenes with many elements, write the prompt in steps: background first, then foreground, then the main subject.
 
 ## Image Editing Prompts
 
@@ -74,7 +79,7 @@ Product label reads "[Brand Text]" in [font style].
 Clean, professional product photography. White/neutral background.
 ```
 
-Recommended: **Flash2** (fast + accurate) or **Pro** (highest text accuracy), up to 14 reference images.
+Recommended: **nb3**, up to 14 reference images. Switch to **Pro** only if label text breaks.
 
 ### B. Education / Technical Documentation
 
@@ -86,7 +91,7 @@ Accurate anatomical/technical labels with annotations.
 Clean infographic style with [color scheme].
 ```
 
-Recommended: **Flash2** or **Pro** + `--google-search` flag for factual accuracy. Flash2 also supports `--image-search` for visual references.
+Recommended: **nb3** + `--google-search` flag for factual accuracy. nb3 also supports `--image-search` for visual references.
 
 ### C. Creative Photography
 
@@ -98,7 +103,7 @@ Purpose: Studio-quality lighting and composition.
 [Style, e.g., hyperrealistic 3D render / cinematic photography].
 ```
 
-Workflow: **Flash2** for rapid iteration (with all Pro features), then **Pro** for final production if highest text accuracy needed.
+Workflow: iterate with **nb3**; use **Pro** for the final only if text or fine detail breaks.
 
 ## Style Reference Prompting
 
@@ -155,4 +160,4 @@ Keep the subject sharp and well-defined.
 
 - Name specific visual elements: "color palette", "lighting", "texture", "brush strokes", "composition", "framing"
 - Avoid vague references: "make it look like the reference" is less effective than "apply the warm earth tones and soft diffused lighting from the reference"
-- All models accept up to 14 reference/input images total, but only **Pro** has official style-reference slots (up to 3). Prefer Pro for true style transfer; Flash2 (object 10 + person 4) and Lite (object 14) still pick up a reference's look, but as an object reference rather than a dedicated style input
+- All models accept up to 14 reference/input images total, but only **Pro** has official style-reference slots (up to 3). Prefer Pro for true style transfer; nb3 (object 10 + person 4) and Lite (object 14) still pick up a reference's look, but as an object reference rather than a dedicated style input

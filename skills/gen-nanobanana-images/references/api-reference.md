@@ -2,48 +2,44 @@
 
 ## Model Specifications
 
-GA models (Flash2 / Pro released 2026-05-28, Lite released 2026-06-30):
+GA models:
 
-| Feature | Flash2 / NB2 (推奨) | Pro (最高品質) | Lite (最速最安) |
-|---------|---------------------|---------------|----------------|
-| Model ID | `gemini-3.1-flash-image` | `gemini-3-pro-image` | `gemini-3.1-flash-lite-image` |
-| Max Input Tokens | 32,768 | 65,536 | 65,536 |
-| Max Output Tokens | 8,192 | 32,768 | 4,096 |
-| Max Images/Prompt | 14 (10 obj + 4 person) | 14 (6 obj + 5 person + 3 style) | 14 (object only) |
-| Image Sizes | 512px, 1K, 2K, 4K | 1K, 2K, 4K | 1K only |
-| Text Rendering | Good | High accuracy | Basic |
-| Google Search | Yes | Yes | No |
-| Image Search | Yes (exclusive) | No | No |
-| Thinking Levels | minimal, high | low, high | minimal, high |
-| Multi-Turn Editing | Yes | Yes | Yes |
-| Aspect Ratios | 10 + 4 ultra | 10 standard | 10 standard |
-| Speed | Fast (~5-15s) | Slower (~15-60s, 4K: ~180-360s) | Fastest (sub-2s) |
-| Cost | Low | Higher | Lowest |
+| | nb3（既定） | pro | lite |
+|---|---|---|---|
+| 正式名 | Nano Banana 3 | Nano Banana Pro | Nano Banana 2 Lite |
+| モデル ID | `gemini-nano-banana-3` | `gemini-3-pro-image` | `gemini-3.1-flash-lite-image` |
+| 解像度 | 1K / 2K / 4K / 8K | 1K / 2K / 4K | 1K |
+| 縦横比 | 10 + 超縦横長 4 | 10 | 10 |
+| 思考レベル（既定） | minimal / medium / high（medium） | low / high | minimal / high（minimal） |
+| Google 検索 / 画像検索 | 可 / 可 | 可 / 不可 | 不可 / 不可 |
+| 参照画像 14 枚の内訳 | 物体 10 + 人物 4 | 物体 6 + 人物 5 + スタイル 3 | 物体 14 |
+| 入力 / 出力トークン上限 | 131,072 / 65,536 | 65,536 / 32,768 | 65,536 / 4,096 |
 
 ### 旧モデル（廃止）
 
-- `gemini-2.5-flash-image`（旧 Flash）: 公式で「レガシー。移行を強く推奨」。本スキルからは削除済み。ドラフト用途は Lite を使う。
-- `gemini-3.1-flash-image-preview` / `gemini-3-pro-image-preview`（preview ID）: 2026-05-28 に deprecated 告知、**2026-06-25 shutdown**。GA ID（`gemini-3.1-flash-image` / `gemini-3-pro-image`）へ移行済み。`--list-models` には preview ID がまだ列挙されることがあるが常用してはならない。
+- `gemini-2.5-flash-image`（旧 Flash）: 公式で「レガシー」。**2027-03-15 に停止**。本スキルからは削除済み。下書き用途は Lite を使う。
+- `gemini-3.1-flash-image`: **2026-10-06 から非推奨**（停止日は未発表）。廃止予定表の移行先は `gemini-nano-banana-3`。旧名 `flash2` で始めた過去のセッションは、記録されたこのモデルのまま続く（モデルは開始時に固定）。ただし 1K 未満の解像度で始めたセッションは続けられないため、`-c` で作り直す。
+- `gemini-3.1-flash-image-preview` / `gemini-3-pro-image-preview`（preview ID）: 2026-05-28 に deprecated 告知、**2026-06-25 shutdown**。`--list-models` には preview ID がまだ列挙されることがあるが常用してはならない。
 
-## Pricing（画像 1 枚あたり, Standard tier, 2026-07-12, 出典 https://ai.google.dev/gemini-api/docs/pricing）
+## Pricing（画像 1 枚あたり, Standard tier, 2026-12-24, 出典 https://aistudio.google.com/docs/pricing）
 
-| Model | 512px | 1K | 2K | 4K |
-|-------|-------|-----|-----|-----|
-| Lite | — | $0.0336 | — | — |
-| Flash2 | $0.045 | $0.067 | $0.101 | $0.151 |
-| Pro | — | $0.134 | $0.134 | $0.24 |
+| Model | 1K | 2K | 4K | 8K |
+|-------|-----|-----|-----|-----|
+| nb3 | $0.0336 | $0.0504 | $0.113 | $0.3402 |
+| Pro | $0.134 | $0.134 | $0.24 | — |
+| Lite | $0.0336 | — | — | — |
 
-（Pro は 512px 帯なし。Lite は 1K のみ。）
+画像の出力分だけの値。思考（nb3 は $7.50 / 100 万トークン、既定 medium）、入力、検索は別に掛かる。
 
 ## Aspect Ratios
 
 **Standard (all models)**: `1:1`, `3:2`, `2:3`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`
 
-**Extended (flash2 only)**: `1:4`, `4:1`, `1:8`, `8:1`
+**Extended (nb3 only)**: `1:4`, `4:1`, `1:8`, `8:1`
 
 ## Interactions API
 
-The skill calls the **Interactions API** (`client.interactions.create`). Google's official image-generation samples have fully moved to it; the older `generate_content` path still exists as the Core API (not deprecated) but is treated here as legacy.
+The skill calls the **Interactions API** (`client.interactions.create`). The official docs treat the older `generate_content` path as legacy, but it remains available.
 
 ### Request
 
@@ -51,21 +47,24 @@ The skill calls the **Interactions API** (`client.interactions.create`). Google'
 from google import genai
 import base64
 
-client = genai.Client(api_key=api_key)
+client = genai.Client(
+    api_key=api_key,
+    http_options={"api_version": "v1beta", "retry_options": {"attempts": 1}},
+)
 
 interaction = client.interactions.create(
-    model="gemini-3.1-flash-image",
+    model="gemini-nano-banana-3",
     input=input_blocks,                 # str, or list[dict] (see below)
-    response_format={"type": "image", "aspect_ratio": "16:9", "image_size": "2K"},
+    response_format={"type": "image", "aspect_ratio": "16:9", "image_size": "2K", "mime_type": "image/png"},
     # optional, only when needed:
     tools=[{"type": "google_search", "search_types": ["web_search"]}],
-    generation_config={"thinking_level": "high"},   # lowercase: minimal | low | high
+    generation_config={"thinking_level": "high"},   # lowercase; nb3: minimal | medium | high
     previous_interaction_id=prev_id,    # multi-turn continuation
     store=store,                        # single-shot: False; multi-turn: omit (server default true)
 )
 ```
 
-All arguments are flat keyword arguments — there is **no** `config=GenerateContentConfig(...)` wrapper. `response_modalities`, and `mime_type`/`delivery` on `response_format`, are not passed (the server default is used; the 2.10–2.11 `mime_type` Literal only accepts `image/jpeg`, so it is omitted and PNG is produced locally).
+All arguments are flat keyword arguments — there is **no** `config=GenerateContentConfig(...)` wrapper. `response_modalities` and `response_format.delivery` are not passed. For nb3, set `mime_type` to `image/png` explicitly: when it is omitted, an opaque image comes back as JPEG. Pro and Lite get no `mime_type`, and a non-PNG result is converted to PNG locally.
 
 ### Input blocks
 
@@ -84,10 +83,16 @@ Supported image MIME types: `image/png`, `image/jpeg`, `image/webp`, `image/heic
 ### response_format
 
 ```python
-response_format = {"type": "image", "aspect_ratio": aspect_ratio}
+response_format = {"type": "image"}
+if aspect_ratio:                          # not sent when editing (-i) without -a
+    response_format["aspect_ratio"] = aspect_ratio
+if mime_type:                             # "image/png" for nb3
+    response_format["mime_type"] = mime_type
 if image_size:
-    response_format["image_size"] = SIZE_MAP[image_size]   # "512px" -> "512", others unchanged
+    response_format["image_size"] = image_size
 ```
+
+When `-i` is given without `-a` (and `config.json` sets no `aspect_ratio`), `aspect_ratio` is not sent, so the output follows the input image's ratio.
 
 ### tools (search grounding)
 
@@ -98,11 +103,11 @@ if image_size:
 tools = [{"type": "google_search", "search_types": search_types}]
 ```
 
-Validation is unchanged: Lite supports no grounding, `image_search` is flash2 only. The old typed `types.Tool(googleSearch=...)` / `types.SearchTypes` classes are no longer used.
+Validation is unchanged: Lite supports no grounding, `image_search` is nb3 only. The old typed `types.Tool(googleSearch=...)` / `types.SearchTypes` classes are no longer used.
 
 ### thinking
 
-Pass `generation_config={"thinking_level": level}` with a **lowercase** value. Allowed values are model-specific: flash2 `minimal`/`high`, pro `low`/`high`, lite `minimal`/`high`. (There is no `MEDIUM` for these image models.)
+Pass `generation_config={"thinking_level": level}` with a **lowercase** value. Allowed values are model-specific: nb3 `minimal`/`medium`/`high` (default `medium`; `low` returns 400), pro `low`/`high`, lite `minimal`/`high` (default `minimal`).
 
 ### Response parsing
 
@@ -134,6 +139,8 @@ Saving: `base64.b64decode(data)` → open with PIL → save as PNG (falls back t
 - **Retention**: stored interactions are kept for **55 days (Paid Tier)** or **1 day (Free Tier)**; Paid can change this to 7/14/28/55 days in AI Studio. Session continuation is valid only within that window — an expired session fails to continue, so restart it with `-c`.
 
 ### Error hierarchy
+
+Retries are done only by the script: SDK-level retries are turned off (`retry_options.attempts = 1`), so one call is sent at most 3 times.
 
 Interactions API exceptions live on a **separate hierarchy** from `google.genai.errors.APIError` (an internal compat-errors path). Do **not** import from that private path. Classify by duck-typing on `status_code`:
 
@@ -169,13 +176,14 @@ If the response contains no image parts, the prompt was likely filtered by safet
 
 | Constraint | Value |
 |-----------|-------|
-| Max inline file size | 7 MB |
-| Max Cloud Storage file size | 30 MB |
+| Max inline size | インラインは 1 リクエスト 100 MB（スクリプトは合計 70 MB で止める） |
 | Max images per prompt (all models) | 14 |
-| Image sizes (Flash2) | 512px, 1K, 2K, 4K |
+| Image sizes (nb3) | 1K, 2K, 4K, 8K |
 | Image sizes (Pro) | 1K, 2K, 4K |
 | Image sizes (Lite) | 1K only |
-| Temperature range | 0.0 - 2.0 |
-| topP default | 0.95 |
-| topK | 64 (fixed) |
-| Knowledge cutoff | January 2025 |
+
+`generation_config.max_output_tokens` は送らない（公式が、失敗の原因になるとしている）。
+
+## この CLI が対応していない nb3 の機能
+
+透過背景・アップスケール・層への分解・レイヤー SVG・マスク編集・知覚マップ。公式ガイド: https://aistudio.google.com/docs/image-generation

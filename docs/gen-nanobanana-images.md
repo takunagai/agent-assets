@@ -1,51 +1,49 @@
 # gen-nanobanana-images
 
-Google の画像生成モデル **Nano Banana** シリーズ（GA 版）— **Flash2 / Nano Banana 2**（推奨・万能型）、**Pro**（最高品質・テキスト精度最高）、**Lite / Nano Banana 2 Lite**（最速・最安・1K 専用）を使って、テキストからの画像生成・既存画像の編集・スタイルリファレンス・マルチターン反復修正を行う Claude Code スキルです。
+Google の画像生成モデル **Nano Banana** シリーズ（GA 版）— **Nano Banana 3**（`nb3`。推奨・既定）、**Pro**（スタイル参照・仕上げ用）、**Lite / Nano Banana 2 Lite**（最速・1K 専用）を使って、テキストからの画像生成・既存画像の編集・スタイルリファレンス・マルチターン反復修正を行う Claude Code スキルです。
 
 ## できること
 
 - テキストから画像を生成（写真、イラスト、3Dレンダリング等）
 - 同じプロンプトで最大10枚のバリエーションを一括生成（`-N`）
 - 既存画像を AI で編集・加工（複数画像の同時編集も可能）
-- リファレンス画像からスタイル・色調・構図を転写（`-r`。入力画像 `-i` と合わせて全モデル最大14枚・合計7MBまで）
-- マルチターンで画像を段階的に修正（flash2/pro/lite）
-- 画像内にテキストを正確に描画（Pro が最高精度、日本語テキストがデフォルト。生成後の目視確認が必須）
-- Google 検索に基づく正確な図解・インフォグラフィック生成（flash2/pro）
-- Image Search で実在物の正確な写実表現（flash2 のみ）
-- 14種類のアスペクト比（flash2 は超縦長・超横長対応）、最大4K解像度に対応
+- リファレンス画像からスタイル・色調・構図を転写（`-r`。入力画像 `-i` と合わせて全モデル最大14枚・合計70MBまで）
+- マルチターンで画像を段階的に修正（nb3/pro/lite）
+- 画像内にテキストを描画（日本語テキストがデフォルト。生成後の目視確認が必須）
+- Google 検索に基づく正確な図解・インフォグラフィック生成（nb3/pro）
+- Image Search で実在物の正確な写実表現（nb3 のみ）
+- 14種類のアスペクト比（超縦長・超横長は nb3 のみ）、最大8K解像度（nb3）に対応
 - 生成のたびに出力フォルダへ生成記録（`生成記録.md`）を自動作成（指示原文・使用プロンプト・料金目安・検証メモ）
 - `config.json` でデフォルト設定をカスタマイズ可能
 
 ## モデル比較
 
-いずれも GA 版（Flash2 / Pro は 2026-05-28、Lite は 2026-06-30 リリース）:
+いずれも GA 版:
 
-| | Flash2（推奨） | Pro（最高品質） | Lite（最速最安） |
+| | nb3（既定） | pro | lite |
 |---|---|---|---|
-| モデル ID | `gemini-3.1-flash-image` | `gemini-3-pro-image` | `gemini-3.1-flash-lite-image` |
-| 速度 | 約5〜15秒 | 約15〜60秒 | 最速（sub-2秒） |
-| 解像度 | 512px / 1K / 2K / 4K | 1K / 2K / 4K | 1K のみ |
-| テキスト描画 | 良好 | 最高精度 | 基本 |
-| 入力画像（内訳、合計は各14枚） | 物体10 + 人物4 | 物体6 + 人物5 + スタイル参照3 | 物体14 |
-| スタイルリファレンス | 対応 | 対応 | 対応 |
-| マルチターン編集 | 対応 | 対応 | 対応 |
-| Google 検索連携 | 対応 | 対応 | 非対応 |
-| Image Search 連携 | 対応（独占機能） | 非対応 | 非対応 |
-| アスペクト比 | 14種類（超縦長・超横長対応） | 10種類 | 10種類 |
-| 思考レベル | minimal/high | low/high | minimal/high |
-| コスト | 低い | 高い | 最低 |
+| 正式名 | Nano Banana 3 | Nano Banana Pro | Nano Banana 2 Lite |
+| モデル ID | `gemini-nano-banana-3` | `gemini-3-pro-image` | `gemini-3.1-flash-lite-image` |
+| 解像度 | 1K / 2K / 4K / 8K | 1K / 2K / 4K | 1K |
+| 縦横比 | 10 + 超縦横長 4 | 10 | 10 |
+| 思考レベル（既定） | minimal / medium / high（medium） | low / high | minimal / high（minimal） |
+| Google 検索 / 画像検索 | 可 / 可 | 可 / 不可 | 不可 / 不可 |
+| 参照画像 14 枚の内訳 | 物体 10 + 人物 4 | 物体 6 + 人物 5 + スタイル 3 | 物体 14 |
+| 入力 / 出力トークン上限 | 131,072 / 65,536 | 65,536 / 32,768 | 65,536 / 4,096 |
 
-**使い分け**: ほとんどのタスクには **Flash2**（デフォルト）を使用。テキスト描画の精度が最重要な場合のみ **Pro** を選択。最速・最安のドラフトや大量生成には **Lite**（1K 専用・検索連携なし）を使用。
+**使い分け**: 普段は **nb3**（既定）。**Pro** は、公式のスタイル参照枠（3 枚）や人物 5 人の一貫性が要るとき、または nb3 で文字や細部が崩れたときだけ使います（1K・2K の単価は nb3 の約 2.7〜4 倍）。**Lite** は速さが最優先の下書き向けです（1K の単価は nb3 と同じです。公式は、複数の参照画像と連続した編集には向かないとしています）。
 
-### 料金の目安（画像1枚あたり, Standard tier, 2026-07-12 時点, 出典 https://ai.google.dev/gemini-api/docs/pricing）
+### 料金の目安（画像1枚あたり, Standard tier, 2026-12-24 時点, 出典 https://aistudio.google.com/docs/pricing）
 
-| モデル | 512px | 1K | 2K | 4K |
+| モデル | 1K | 2K | 4K | 8K |
 |---|---|---|---|---|
-| Lite | ─ | $0.0336 | ─ | ─ |
-| Flash2 | $0.045 | $0.067 | $0.101 | $0.151 |
-| Pro | ─ | $0.134 | $0.134 | $0.24 |
+| nb3 | $0.0336 | $0.0504 | $0.113 | $0.3402 |
+| Pro | $0.134 | $0.134 | $0.24 | ─ |
+| Lite | $0.0336 | ─ | ─ | ─ |
 
-概算コストが **$0.5 を超える実行**（例: Pro 4K、`-N` 4 枚以上、4K のバッチ）は、実行前に「枚数 × 単価」の概算を提示して確認するのが安全です。
+画像の出力分だけの値です。思考（nb3 は $7.50 / 100 万トークン、既定 medium）、入力、検索は別に掛かります。
+
+概算コストが **$0.5 を超える実行**（例: nb3 8K × 2、nb3 4K × 5、Pro 2K × 4）は、実行前に「枚数 × 単価」の概算を提示して確認するのが安全です。
 
 ---
 
@@ -53,7 +51,7 @@ Google の画像生成モデル **Nano Banana** シリーズ（GA 版）— **Fl
 
 ### 1. API キーを取得
 
-[Google AI Studio](https://aistudio.google.com/apikey) で Gemini API キーを発行します。
+[Google AI Studio](https://aistudio.google.com/apikey) で Gemini API キーを発行します。Nano Banana 3 は有料枠でのみ使えます。
 
 ### 2. 環境変数に設定
 
@@ -61,12 +59,7 @@ Google の画像生成モデル **Nano Banana** シリーズ（GA 版）— **Fl
 
 **方法 A: シェルプロファイルに永続設定（推奨）**
 
-`~/.zshrc`（bash なら `~/.bashrc`）に追記します。Claude Code の Bash ツールはユーザーのシェルプロファイルから初期化されるため、ここで `export` したキーは **Claude Code 経由のスクリプト実行にも、ターミナルからの直接実行にも継承されます**。
-
-```bash
-echo 'export GEMINI_API_KEY="YOUR_API_KEY"' >> ~/.zshrc
-source ~/.zshrc   # 既存セッションに反映（新規ターミナルでは不要）
-```
+`~/.zshrc`（bash なら `~/.bashrc`）をエディタで開き、`GEMINI_API_KEY` を export する行を自分で書いて保存し、新しいターミナルを開きます。値をコマンドラインに直接打たないでください（シェルの履歴に残ります）。Claude Code の Bash ツールはユーザーのシェルプロファイルから初期化されるため、ここで `export` したキーは **Claude Code 経由のスクリプト実行にも、ターミナルからの直接実行にも継承されます**。
 
 設定後、次が `True` を返せば反映済みです:
 
@@ -74,7 +67,7 @@ source ~/.zshrc   # 既存セッションに反映（新規ターミナルでは
 python3 -c "import os; print(bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')))"
 ```
 
-> **注**: Claude Code をシェルプロファイルを読み込まない構成（サンドボックス等）で使っている場合は、この方法が効かないことがあります。その場合は方法 B、または実行時に `GEMINI_API_KEY="..." uv run -q scripts/generate_image.py ...` と直接渡してください。
+> **注**: Claude Code をシェルプロファイルを読み込まない構成（サンドボックス等）で使っている場合は、この方法が効かないことがあります。その場合は方法 B を使ってください。
 
 **方法 B: `.env` を手動で読み込む**
 
@@ -87,14 +80,13 @@ uv run -q scripts/generate_image.py ...
 
 ### 3. 依存パッケージ（uv が自動で解決）
 
-実行には [uv](https://docs.astral.sh/uv/) が必要です。依存（`google-genai>=2.11.0`・`Pillow`）は `scripts/generate_image.py` 先頭の PEP 723 ヘッダーで宣言済みで、`uv run -q scripts/generate_image.py ...` が初回に自動で用意します。手動の `pip install` は不要です（`requirements.txt` は参照用の写しで、正本は PEP 723 ヘッダー）。
+実行には [uv](https://docs.astral.sh/uv/) が必要です。依存（`google-genai>=3.8.0,<4`・`Pillow`）は `scripts/generate_image.py` 先頭の PEP 723 ヘッダーで宣言済みで、`uv run -q scripts/generate_image.py ...` が初回に自動で用意します。手動の `pip install` は不要です（`requirements.txt` は参照用の写しで、正本は PEP 723 ヘッダー）。
 
-**SDK は 2.11.0 以上が必須**です。本スキルは Interactions API（`client.interactions.create`）で画像を生成しており、2.11.0 は画像＋テキストの複数入力ブロックを確実に受け付ける最初のリリースだからです。
-
+**SDK は 3.8.0 以上・4 未満が必須**です。3.8.0 は、Nano Banana 3 の `image/png`・`8K` の指定が入った最初の版です。
 
 | パッケージ | 説明 |
 |-----------|------|
-| `google-genai`（>=2.11.0） | Google Gemini API の公式 Python SDK。Interactions API 経由の画像生成・テキスト生成に使用 |
+| `google-genai`（>=3.8.0,<4） | Google Gemini API の公式 Python SDK。Interactions API 経由の画像生成・テキスト生成に使用 |
 | `Pillow`（>=10.0.0） | Python の画像処理ライブラリ。API レスポンスから画像データを PNG ファイルとして保存する際に使用 |
 
 ### 4. スキルをインストール
@@ -124,6 +116,10 @@ cp -r gen-nanobanana-images ~/.claude/skills/
     │   └── generate_image.py
     ├── references/
     │   ├── api-reference.md
+    │   ├── cli-and-config.md
+    │   ├── editing-and-style-reference.md
+    │   ├── multi-turn-and-grounding.md
+    │   ├── parameter-collection.md
     │   └── prompt-engineering.md
     └── requirements.txt
 ```
@@ -162,19 +158,19 @@ uv run -q scripts/generate_image.py --list-models
 ### モデルを指定して生成
 
 ```
-Flash2 で 4K の風景画像を生成して。夕焼けの海辺、16:9。
+nb3 で 4K の風景画像を生成して。夕焼けの海辺、16:9。
 ```
 
 ```
-Flash2 で超縦長（1:8）のバナーを生成して。竹林の小道、幻想的な雰囲気。
+nb3 で超縦長（1:8）のバナーを生成して。竹林の小道、幻想的な雰囲気。
 ```
 
 ```
-Flash2 で 512px のアプリアイコンを生成して。太陽をモチーフにしたフラットデザイン、明るいオレンジのグラデーション。
+nb3 で 1K のアプリアイコンを生成して。太陽をモチーフにしたフラットデザイン、明るいオレンジのグラデーション。
 ```
 
 ```
-Flash2 で超横長（4:1）のウェブサイトヘッダーを生成して。夜のスカイライン、ネオンの反射。
+nb3 で超横長（4:1）のウェブサイトヘッダーを生成して。夜のスカイライン、ネオンの反射。
 ```
 
 ```
@@ -234,6 +230,8 @@ Lite で背景パターンを 10枚生成して。抽象的な幾何学模様、
 
 ### 既存画像の編集
 
+比率を指定しなければ、入力画像の比率に合わせて出力されます。
+
 ```
 この写真 (photo.jpg) の空を夕焼けに変えて。
 ```
@@ -267,7 +265,7 @@ photo1.jpg と photo2.jpg の2枚を自然に1枚のパノラマに合成して�
 
 ### スタイルリファレンス（全モデル対応）
 
-リファレンス画像のスタイル・色調・構図を新しい画像に適用できます。**公式のスタイル参照スロットを持つのは Pro のみ**（最大3枚）で、スタイル転写は Pro が第一候補です。Flash2 と Lite にも参照画像は渡せます（`-i` と `-r` を合わせて全モデル共通で最大14枚・合計7MBまで）が、こちらは物体参照として扱われ、Pro のような専用のスタイル参照ではありません。
+リファレンス画像のスタイル・色調・構図を新しい画像に適用できます。**公式のスタイル参照スロットを持つのは Pro のみ**（最大3枚）で、スタイル転写は Pro が第一候補です。nb3 と Lite にも参照画像は渡せます（`-i` と `-r` を合わせて全モデル共通で最大14枚・合計70MBまで）が、こちらは物体参照として扱われ、Pro のような専用のスタイル参照ではありません。
 
 #### スタイルを参照して新規生成
 
@@ -306,7 +304,7 @@ style.png のタッチで花の絵を 3パターン生成して。
 
 ### マルチターン編集（段階的な修正、全モデル対応）
 
-マルチターンの状態はサーバー側で管理されます（`previous_interaction_id` ベース）。セッションファイルは v2 形式で、各ターンの `interaction.id` を記録するだけのシンプルな構造です。旧形式（`generate_content` 世代、`history` キー方式）のセッションは継続できないため、`-c` で新規セッションを開始してください。継続はサーバー側の保持期間内のみ有効です（Paid Tier 55日 / Free Tier 1日）。期限切れのセッションを継続しようとすると 404 で失敗するので、その場合も `-c` で開始し直します。
+マルチターンの状態はサーバー側で管理されます（`previous_interaction_id` ベース）。セッションファイルは v2 形式で、各ターンの `interaction.id` を記録するだけのシンプルな構造です。旧形式（`generate_content` 世代、`history` キー方式）のセッションは継続できないため、`-c` で新規セッションを開始してください。継続はサーバー側の保持期間内のみ有効です（Paid Tier 55日 / Free Tier 1日）。期限切れのセッションを継続しようとすると 404 で失敗するので、その場合も `-c` で開始し直します。なお公式は、Lite は連続した編集に向かないとしています。
 
 継続ターンでのフラグの効き方は次のとおりです:
 
@@ -340,7 +338,7 @@ style.png のタッチで花の絵を 3パターン生成して。
 
 ---
 
-### Google 検索連携（事実ベースの画像生成、flash2/pro）
+### Google 検索連携（事実ベースの画像生成、nb3/pro）
 
 ```
 Google Search 連携で、人体の心臓の解剖図を正確に描いて。
@@ -358,7 +356,7 @@ Google Search 連携で、太陽系の惑星の比較図を作って。
 
 ---
 
-### Image Search 連携（実在物の写実表現、flash2 のみ）
+### Image Search 連携（実在物の写実表現、nb3 のみ）
 
 ```
 Image Search 連携で、最新の iPhone の写真を生成して。デスクの上に置いた構図で。
@@ -398,7 +396,7 @@ ECサイト用の商品画像を 5バリエーション生成して。
 ```
 
 ```
-Flash2 で SNS 投稿用の商品紹介画像を 5パターン生成して。
+nb3 で SNS 投稿用の商品紹介画像を 5パターン生成して。
 コーヒー豆のパッケージを木のテーブルに置いた構図、自然光。
 ```
 
@@ -461,7 +459,7 @@ Pro モデル、4K で。
 ```
 
 ```
-Flash2 で思考レベル high にして、複雑な日本庭園の俯瞰図を生成して。
+nb3 で思考レベル high にして、複雑な日本庭園の俯瞰図を生成して。
 枯山水、苔、石灯籠を精密に配置した構図で。
 ```
 
@@ -519,81 +517,81 @@ generate_image.py のヘルプを表示して。
 スクリプトを直接実行する場合のコマンド例:
 
 ```bash
-# テキストから画像生成（Flash2 — デフォルト）
+# テキストから画像生成（nb3 — デフォルト）
 uv run -q scripts/generate_image.py \
-  -p "A red apple on white background" -o ./output
+  -p "A red apple on white background" -o ~/Downloads/<名前>
 
-# Flash2 で 4K・超縦長生成
+# nb3 で 4K・超縦長生成
 uv run -q scripts/generate_image.py \
-  -p "A tall lighthouse on a cliff" -a 1:8 -s 4K -o ./output
+  -p "A tall lighthouse on a cliff" -a 1:8 -s 4K -o ~/Downloads/<名前>
 
-# Flash2 で 512px アイコン生成
+# nb3 で 1K アイコン生成
 uv run -q scripts/generate_image.py \
-  -p "A cute app icon of a smiling sun" -s 512px -o ./output
+  -p "A cute app icon of a smiling sun" -s 1K -o ~/Downloads/<名前>
 
 # Pro モデルで 4K 生成
 uv run -q scripts/generate_image.py \
-  -p "A futuristic cityscape at sunset" -m pro -s 4K -a 16:9 -o ./output
+  -p "A futuristic cityscape at sunset" -m pro -s 4K -a 16:9 -o ~/Downloads/<名前>
 
 # 3枚のバリエーションを一括生成
 uv run -q scripts/generate_image.py \
-  -p "A red apple on white background" -N 3 -o ./output
+  -p "A red apple on white background" -N 3 -o ~/Downloads/<名前>
 
 # 名前付きで4バリエーション → city.png, city_v2.png, city_v3.png, city_v4.png
 uv run -q scripts/generate_image.py \
-  -p "Cityscape at sunset" -n city -N 4 -o ./output
+  -p "Cityscape at sunset" -n city -N 4 -o ~/Downloads/<名前>
 
 # 画像編集
 uv run -q scripts/generate_image.py \
-  -p "Make the sky sunset orange" -i photo.jpg -o ./output
+  -p "Make the sky sunset orange" -i photo.jpg -o ~/Downloads/<名前>
 
 # 複数画像の同時編集（全モデル対応）
 uv run -q scripts/generate_image.py \
-  -p "Blend into double exposure" -i portrait.jpg landscape.jpg -o ./output
+  -p "Blend into double exposure" -i portrait.jpg landscape.jpg -o ~/Downloads/<名前>
 
 # スタイルリファレンスで新規生成
 uv run -q scripts/generate_image.py \
-  -p "A mountain landscape" -r style.png -o ./output
+  -p "A mountain landscape" -r style.png -o ~/Downloads/<名前>
 
 # 入力画像 + スタイルリファレンス
 uv run -q scripts/generate_image.py \
-  -p "Repaint in this style" -i photo.jpg -r style.png -o ./output
+  -p "Repaint in this style" -i photo.jpg -r style.png -o ~/Downloads/<名前>
 
 # 複数リファレンスのスタイルブレンド
 uv run -q scripts/generate_image.py \
-  -p "Combine lighting and color palette" -r light.jpg palette.jpg -o ./output
+  -p "Combine lighting and color palette" -r light.jpg palette.jpg -o ~/Downloads/<名前>
 
 # スタイルリファレンス + バリエーション
 uv run -q scripts/generate_image.py \
-  -p "Flower painting in this style" -r style.png -N 3 -o ./output
+  -p "Flower painting in this style" -r style.png -N 3 -o ~/Downloads/<名前>
 
 # マルチターン開始（全モデル対応）
 uv run -q scripts/generate_image.py \
-  -p "A cozy cabin in the woods" -c -o ./output
+  -p "A cozy cabin in the woods" -c -o ~/Downloads/<名前>
 
 # マルチターン継続
 uv run -q scripts/generate_image.py \
-  -p "Add snow on the roof" --session ./output/session_xxx.json -o ./output
+  -p "Add snow on the roof" --session ~/Downloads/<名前>/session_xxx.json -o ~/Downloads/<名前>
 
-# Google 検索連携（flash2/pro）
+# Google 検索連携（nb3/pro）
 uv run -q scripts/generate_image.py \
-  -p "Accurate diagram of human heart" -g -o ./output
+  -p "Accurate diagram of human heart" -g -o ~/Downloads/<名前>
 
-# Image Search 連携（flash2 のみ）
+# Image Search 連携（nb3 のみ）
 uv run -q scripts/generate_image.py \
-  -p "Latest iPhone model photo" --image-search -o ./output
+  -p "Latest iPhone model photo" --image-search -o ~/Downloads/<名前>
 
-# Image Search + Google Search 同時使用（flash2 のみ）
+# Image Search + Google Search 同時使用（nb3 のみ）
 uv run -q scripts/generate_image.py \
-  -p "Photo of the latest Tesla model" --image-search -g -o ./output
+  -p "Photo of the latest Tesla model" --image-search -g -o ~/Downloads/<名前>
 
 # テキスト入り画像（日本語）
 uv run -q scripts/generate_image.py \
-  -p 'A sign reading "ようこそ" in bold letters' -m pro -o ./output
+  -p 'A sign reading "ようこそ" in bold letters' -m nb3 -o ~/Downloads/<名前>
 
-# Lite モデルで最速・最安のドラフト生成（1K 専用）
+# Lite モデルで最速のドラフト生成（1K 専用）
 uv run -q scripts/generate_image.py \
-  -p "Quick draft sketch" -m lite -o ./output
+  -p "Quick draft sketch" -m lite -o ~/Downloads/<名前>
 
 # 利用可能モデル一覧
 uv run -q scripts/generate_image.py --list-models
@@ -605,20 +603,20 @@ uv run -q scripts/generate_image.py --list-models
 |------|------|-----------|------|
 | `--prompt` | `-p` | **必須** | テキストプロンプト（`--list-models` 時のみ省略可） |
 | `--list-models` | | - | 利用可能モデル一覧を表示 |
-| `--model` | `-m` | `flash2` | `flash2`（推奨）, `pro`, `lite` |
-| `--input-image` | `-i` | なし | 編集用入力画像パス（複数指定可。`-r` と合計14枚・7MB まで） |
-| `--reference` | `-r` | なし | スタイル/構図リファレンス画像パス（複数指定可。`-i` と合計14枚・7MB まで） |
+| `--model` | `-m` | `nb3` | `nb3`（推奨）, `pro`, `lite`。`flash2` は `nb3` の別名 |
+| `--input-image` | `-i` | なし | 編集用入力画像パス（複数指定可。`-r` と合計14枚・70MB まで） |
+| `--reference` | `-r` | なし | スタイル/構図リファレンス画像パス（複数指定可。`-i` と合計14枚・70MB まで） |
 | `--num-images` | `-N` | `1` | 生成する画像の枚数（最大10枚。マルチターン時は指定不可） |
 | `--output-dir` | `-o` | `.` | 出力ディレクトリ |
 | `--output-name` | `-n` | 自動 | 出力ファイル名（拡張子なし。既存ファイルは上書きせず `_2` の連番を付与） |
-| `--aspect-ratio` | `-a` | `1:1` | アスペクト比 |
-| `--image-size` | `-s` | なし | 解像度（flash2: 512px/1K/2K/4K, pro: 1K/2K/4K, lite: 1K のみ） |
-| `--thinking-level` | `-t` | なし | 思考レベル（flash2/lite: minimal/high, pro: low/high） |
-| `--google-search` | `-g` | なし | Google 検索連携（flash2/pro） |
-| `--image-search` | | なし | Image Search 連携を有効化（flash2 のみ。`-g` と併用可） |
-| `--chat` | `-c` | なし | マルチターン新規セッション（flash2/pro/lite） |
+| `--aspect-ratio` | `-a` | `1:1` | アスペクト比。`-i` があるときの既定は入力画像の比率 |
+| `--image-size` | `-s` | なし | 解像度（nb3: 1K/2K/4K/8K, pro: 1K/2K/4K, lite: 1K のみ） |
+| `--thinking-level` | `-t` | なし | 思考レベル（nb3: minimal/medium/high, pro: low/high, lite: minimal/high） |
+| `--google-search` | `-g` | なし | Google 検索連携（nb3/pro） |
+| `--image-search` | | なし | Image Search 連携を有効化（nb3 のみ。`-g` と併用可） |
+| `--chat` | `-c` | なし | マルチターン新規セッション（nb3/pro/lite） |
 | `--session` | | なし | セッション JSON パス（既存セッションを継続。v2 形式のみ継続可、旧形式は `-c` で新規開始） |
-| `--timeout` | | 120 | タイムアウト秒（4K は自動 420s。実際に API へ伝播） |
+| `--timeout` | | 120 | タイムアウト秒（4K / 8K は自動 420s。実際に API へ伝播） |
 
 デフォルト列はビルトインの既定値です。`config.json` を置くと `model` / `aspect_ratio` / `output_dir` / `num_images` / `timeout` / `thinking_level` のデフォルトを上書きでき、CLI 引数はさらにそれより優先されます。
 
@@ -626,7 +624,7 @@ uv run -q scripts/generate_image.py --list-models
 
 **全モデル共通**: `1:1` `3:2` `2:3` `3:4` `4:3` `4:5` `5:4` `9:16` `16:9` `21:9`
 
-**flash2 のみ**: `1:4` `4:1` `1:8` `8:1`
+**nb3 のみ**: `1:4` `4:1` `1:8` `8:1`
 
 ---
 
@@ -638,7 +636,7 @@ uv run -q scripts/generate_image.py --list-models
 
 | キー | 型 | デフォルト | 説明 |
 |------|-----|-----------|------|
-| `model` | `"flash2"` / `"pro"` / `"lite"` | `"flash2"` | デフォルトモデル |
+| `model` | `"nb3"` / `"pro"` / `"lite"` | `"nb3"` | デフォルトモデル |
 | `aspect_ratio` | string | `"1:1"` | デフォルトアスペクト比 |
 | `output_dir` | string | `"."` | デフォルト出力ディレクトリ |
 | `num_images` | int (1-10) | `1` | デフォルト生成枚数（マルチターン時は 1 に丸められます） |
@@ -654,7 +652,7 @@ uv run -q scripts/generate_image.py --list-models
 {
   "model": "pro",
   "aspect_ratio": "16:9",
-  "output_dir": "./output"
+  "output_dir": "/path/to/output"
 }
 ```
 
@@ -682,16 +680,16 @@ uv run -q scripts/generate_image.py --list-models
 
 | 問題 | 解決策 |
 |------|--------|
-| API キーエラー | `echo $GEMINI_API_KEY` で設定を確認（`GOOGLE_API_KEY` でも可） |
+| API キーエラー | 「2. 環境変数に設定」の確認コマンド（`True` / `False` だけを返す）で設定を確認（`GOOGLE_API_KEY` でも可） |
 | 権限エラー (403) | API キーが無効か、クォータ超過。[AI Studio](https://aistudio.google.com/apikey) でキーを確認 |
 | 不正なリクエスト (400) | プロンプトとパラメータを確認（極端に長いプロンプト・不正な組み合わせなど） |
 | モデルが見つからない (404) | `--list-models` でモデル ID を確認し、スクリプトの `MODEL_SPECS` を更新 |
-| モデルが対応しない指定でエラー | `-s` / `-a` / `-g` / `--image-search` / `-t` はモデルごとに受理値が違う（例: lite は 1K のみ・検索連携なし、Image Search は flash2 のみ）。エラーメッセージに有効値が出る |
+| モデルが対応しない指定でエラー | `-s` / `-a` / `-g` / `--image-search` / `-t` はモデルごとに受理値が違う（例: lite は 1K のみ・検索連携なし、Image Search は nb3 のみ）。エラーメッセージに有効値が出る |
 | 画像が生成されない | プロンプトが安全フィルターに引っかかった可能性。内容を変更して再試行（終了コード 2） |
 | レート制限 (429) | 自動リトライ（最大3回、指数バックオフ）。頻発する場合は時間を空ける |
 | `-N` の一部が失敗する | 失敗した枚だけ警告を出して残りを継続。全滅した場合のみ終了コード 2 |
-| 4K がタイムアウト | `--timeout 600` で延長（デフォルトは 4K 時自動 420s） |
-| 画像が多すぎる / 大きすぎる | `-i` と `-r` の合計は14枚まで、合計ファイルサイズは 7MB まで |
+| 4K / 8K がタイムアウト | `--timeout 600` で延長（デフォルトは 4K / 8K 時自動 420s） |
+| 画像が多すぎる / 大きすぎる | `-i` と `-r` の合計は14枚まで、合計ファイルサイズは 70MB まで |
 | `--chat` と `--session` を同時指定 | 排他。新規は `-c`、継続は `--session` のみを指定 |
 | マルチターンで `-N` が使えない | 1 ターン 1 枚が原則。`-N 2` 以上を明示するとエラー（`config.json` の `num_images` は 1 に丸められる） |
 | 旧形式セッションは継続できない | `history` キー方式（`generate_content` 世代）のセッションは非対応。`-c` で新規セッションを開始 |
@@ -715,6 +713,10 @@ gen-nanobanana-images/
 │   └── generate_image.py           # メイン CLI スクリプト
 ├── references/
 │   ├── api-reference.md            # API 仕様・エラーコード詳細
+│   ├── cli-and-config.md           # CLI フラグ・制約・config.json
+│   ├── editing-and-style-reference.md  # 画像編集とスタイル参照
+│   ├── multi-turn-and-grounding.md # マルチターンと検索連携
+│   ├── parameter-collection.md     # 対話でのパラメータ収集
 │   └── prompt-engineering.md       # プロンプト最適化ガイド
 └── requirements.txt                # Python 依存パッケージ
 ```

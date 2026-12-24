@@ -2,14 +2,14 @@
 # /// script
 # requires-python = ">=3.12"
 # dependencies = [
-#     "google-genai>=2.11.0",
+#     "google-genai>=3.8.0,<4",
 #     "Pillow>=10.0.0",
 # ]
 # ///
 """Nano Banana Image Generation CLI.
 
 Generate and edit images using Google Gemini image models
-(Flash2 (Nano Banana 2) / Pro (Nano Banana Pro) / Lite (Nano Banana 2 Lite)).
+(nb3 (Nano Banana 3) / Pro (Nano Banana Pro) / Lite (Nano Banana 2 Lite)).
 
 Supports text-to-image generation, image editing, and multi-turn refinement.
 Gemini Interactions API ベースで実装している。
@@ -42,26 +42,28 @@ class ModelSpec:
     supports_multi_turn: bool
     supports_google_search: bool
     supports_image_search: bool
+    output_mime_type: Optional[str] = None  # None = 指定しない（サーバー既定）
 
 
 ASPECT_RATIOS_BASE = (
     "1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9",
 )
-ASPECT_RATIOS_EXTENDED = ("1:4", "4:1", "1:8", "8:1")  # flash2 のみ
+ASPECT_RATIOS_EXTENDED = ("1:4", "4:1", "1:8", "8:1")  # nb3 のみ
 
-# モデルは GA 版の 3 構成（flash2 / pro / lite）。
-# 旧 flash (2.5 系) と preview ID は廃止済みのため使用しない。
+# モデルは GA 版の 3 構成（nb3 / pro / lite）。
+# 旧 flash (2.5 系) と preview ID は使用しない。
 # 詳細は references/api-reference.md「旧モデル（廃止）」を参照。
 MODEL_SPECS: dict = {
-    "flash2": ModelSpec(
-        id="gemini-3.1-flash-image",
-        thinking_levels=("minimal", "high"),
+    "nb3": ModelSpec(
+        id="gemini-nano-banana-3",
+        thinking_levels=("minimal", "medium", "high"),
         aspect_ratios=ASPECT_RATIOS_BASE + ASPECT_RATIOS_EXTENDED,
-        image_sizes=("512px", "1K", "2K", "4K"),
+        image_sizes=("1K", "2K", "4K", "8K"),
         max_input_images=14,
         supports_multi_turn=True,
         supports_google_search=True,
         supports_image_search=True,
+        output_mime_type="image/png",
     ),
     "pro": ModelSpec(
         id="gemini-3-pro-image",
@@ -85,6 +87,9 @@ MODEL_SPECS: dict = {
     ),
 }
 
+# 旧名の読み替え。既存の設定や呼び出しが flash2 を指定しても nb3 で作る
+MODEL_ALIASES = {"flash2": "nb3"}
+
 
 def _model_union(attr):
     """全モデルの対応値を宣言順で重複除去して集約する（argparse の choices / help 用）。"""
@@ -100,18 +105,14 @@ def _models_supporting(attr):
 
 ALL_ASPECT_RATIOS = _model_union("aspect_ratios")
 ALL_IMAGE_SIZES = _model_union("image_sizes")
-MODEL_CHOICES = list(MODEL_SPECS)
-
-# -s の受理値のうち、Interactions API の公式 image_size 値と異なるものだけを持つ。
-# それ以外は受理値をそのまま送る（build_response_format のフォールバック）。
-API_IMAGE_SIZE_OVERRIDES = {"512px": "512"}
+MODEL_CHOICES = [*MODEL_SPECS, *MODEL_ALIASES]
 
 # Negative Constraints は既定 OFF（空文字）。付加したい場合は config.json の
 # "negative_constraints" キーに文字列を設定する（opt-in）。以下は設定例:
 #   "negative_constraints": "Avoid: low quality, blurry, noisy, deformed hands,
 #                            watermark, oversaturated colors."
 
-MAX_FILE_SIZE_MB = 7
+MAX_FILE_SIZE_MB = 70
 MAX_RETRIES = 3
 RETRY_BASE_DELAY = 2
 
@@ -139,7 +140,7 @@ EXT_FROM_MIME = {mime: ext for ext, mime in reversed(MIME_MAP.items())}
 # ユーザーが config.json で変更可能なデフォルト値
 # negative_constraints は既定 OFF（空文字）。config.json で opt-in する。
 CONFIGURABLE_DEFAULTS = {
-    "model": "flash2",
+    "model": "nb3",
     "aspect_ratio": "1:1",
     "output_dir": ".",
     "num_images": DEFAULT_NUM_IMAGES,
@@ -206,7 +207,10 @@ def _client(api_key):
     """google-genai クライアントを生成する（import は遅延させる）。"""
     from google import genai
 
-    return genai.Client(api_key=api_key)
+    return genai.Client(
+        api_key=api_key,
+        http_options={"api_version": "v1beta", "retry_options": {"attempts": 1}},
+    )
 
 
 def load_config():
@@ -241,16 +245,16 @@ def parse_args(config=None):
         description="Generate and edit images using Nano Banana (Gemini) models.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples:
-  # テキストから画像生成（Flash2 — デフォルト）
+  # テキストから画像生成（nb3 — デフォルト）
   %(prog)s -p "A red apple on white background"
 
-  # Flash2 で 4K・超縦長生成
+  # nb3 で 4K・超縦長生成
   %(prog)s -p "A tall lighthouse on a cliff" -a 1:8 -s 4K
 
-  # Flash2 で Image Search 連携
+  # nb3 で Image Search 連携
   %(prog)s -p "Latest iPhone model photo" --image-search
 
-  # Flash2 でマルチターンチャット
+  # nb3 でマルチターンチャット
   %(prog)s -p "A cozy cabin in the woods" -c
 
   # Pro モデルで高解像度生成
@@ -265,8 +269,8 @@ def parse_args(config=None):
   # Google Search 連携
   %(prog)s -p "Accurate diagram of human heart anatomy" -g
 
-  # Image Search + Google Search 同時使用（flash2 のみ）
-  %(prog)s -p "Photo of the latest Tesla model" -m flash2 --image-search -g
+  # Image Search + Google Search 同時使用（nb3 のみ）
+  %(prog)s -p "Photo of the latest Tesla model" -m nb3 --image-search -g
 
   # スタイルリファレンスで新規生成
   %(prog)s -p "A mountain landscape" -r style.png
@@ -277,7 +281,7 @@ def parse_args(config=None):
   # 同一プロンプトで3枚のバリエーションを生成
   %(prog)s -p "A red apple on white background" -N 3
 
-  # Lite モデルで最速・最安のドラフト生成（1K 専用）
+  # Lite モデルで最速のドラフト生成（1K 専用）
   %(prog)s -p "Quick draft sketch" -m lite
 """,
     )
@@ -297,9 +301,9 @@ def parse_args(config=None):
         default=None,
         choices=MODEL_CHOICES,
         help=(
-            f"モデル選択: flash2 (推奨・万能), pro (最高品質・テキスト精度最高), "
-            f"lite (最速最安・1K専用・ドラフト/大量生成向け) (default: {defaults['model']}). "
-            f"旧 flash (2.5) は廃止。ドラフト用途は lite を使用"
+            f"モデル選択: nb3 (推奨・万能), pro (スタイル参照・仕上げ用), "
+            f"lite (最速・1K専用・下書き向け) (default: {defaults['model']}). "
+            f"flash2 は nb3 の別名"
         ),
     )
     parser.add_argument(
@@ -321,35 +325,38 @@ def parse_args(config=None):
         "-a",
         "--aspect-ratio",
         default=None,
-        help=f"アスペクト比 (default: {defaults['aspect_ratio']}, choices: {', '.join(ALL_ASPECT_RATIOS)})",
+        help=(
+            f"アスペクト比 (default: {defaults['aspect_ratio']}。-i があるときは入力画像の比率, "
+            f"choices: {', '.join(ALL_ASPECT_RATIOS)})"
+        ),
     )
     parser.add_argument(
         "-s",
         "--image-size",
         default=None,
         choices=list(ALL_IMAGE_SIZES),
-        help="解像度 (flash2: 512px/1K/2K/4K, pro: 1K/2K/4K, lite: 1K のみ)",
+        help="解像度 (nb3: 1K/2K/4K/8K, pro: 1K/2K/4K, lite: 1K のみ)",
     )
     parser.add_argument(
         "-t",
         "--thinking-level",
         default=defaults["thinking_level"],
-        help="思考レベル (flash2: minimal/high, pro: low/high, lite: minimal/high)",
+        help="思考レベル (nb3: minimal/medium/high, pro: low/high, lite: minimal/high)",
     )
     parser.add_argument(
         "-g",
         "--google-search",
         action="store_true",
-        help="Google Search 連携を有効化（flash2/pro）",
+        help="Google Search 連携を有効化（nb3/pro）",
     )
     parser.add_argument(
         "--image-search",
         action="store_true",
-        help="Image Search 連携を有効化（flash2 のみ。-g と併用可）",
+        help="Image Search 連携を有効化（nb3 のみ。-g と併用可）",
     )
     parser.add_argument(
         "-c", "--chat", action="store_true",
-        help="マルチターンチャットモード（新規セッション開始、flash2/pro/lite）",
+        help="マルチターンチャットモード（新規セッション開始、nb3/pro/lite）",
     )
     parser.add_argument(
         "--session", default=None, help="セッション JSON パス（既存セッションを継続）"
@@ -370,9 +377,14 @@ def parse_args(config=None):
     args.model_explicit = args.model is not None
     if args.model is None:
         args.model = defaults["model"]
+    args.model = MODEL_ALIASES.get(args.model, args.model)
     args.aspect_ratio_explicit = args.aspect_ratio is not None
     if args.aspect_ratio is None:
-        args.aspect_ratio = defaults["aspect_ratio"]
+        # 編集（-i）で比率の指定が無ければ送らない（API が入力画像の比率に合わせる）
+        args.aspect_ratio = (
+            None if args.input_image and "aspect_ratio" not in config
+            else defaults["aspect_ratio"]
+        )
     args.num_images_explicit = args.num_images is not None
     if args.num_images is None:
         args.num_images = defaults["num_images"]
@@ -414,7 +426,7 @@ def validate_args(args, params):
     spec = params.spec
     model = params.model_alias
 
-    if params.aspect_ratio not in spec.aspect_ratios:
+    if params.aspect_ratio and params.aspect_ratio not in spec.aspect_ratios:
         _fail(
             f"Error: Invalid aspect ratio '{params.aspect_ratio}' for {model}. "
             f"Valid: {', '.join(spec.aspect_ratios)}"
@@ -557,8 +569,8 @@ def resolve_params(args):
     validate_args(args, params)
 
     # 検証を通ってから通知する（不正な組み合わせで落ちる場合に調整を告げないため）
-    if params.image_size == "4K" and params.timeout < TIMEOUT_4K:
-        _note(f"Note: Timeout auto-adjusted to {TIMEOUT_4K}s for 4K generation.")
+    if params.image_size in ("4K", "8K") and params.timeout < TIMEOUT_4K:
+        _note(f"Note: Timeout auto-adjusted to {TIMEOUT_4K}s for {params.image_size} generation.")
         params = replace(params, timeout=TIMEOUT_4K)
 
     return params
@@ -599,11 +611,15 @@ def build_input(args, full_prompt):
     return [_image_block(p) for p in images] + [{"type": "text", "text": full_prompt}]
 
 
-def build_response_format(aspect_ratio, image_size):
-    """response_format（画像出力設定）を組み立てる。mime_type は指定しない。"""
-    response_format = {"type": "image", "aspect_ratio": aspect_ratio}
+def build_response_format(aspect_ratio, image_size, mime_type=None):
+    """response_format（画像出力設定）を組み立てる。値が無い項目は送らない。"""
+    response_format = {"type": "image"}
+    if aspect_ratio:
+        response_format["aspect_ratio"] = aspect_ratio
+    if mime_type:
+        response_format["mime_type"] = mime_type
     if image_size:
-        response_format["image_size"] = API_IMAGE_SIZE_OVERRIDES.get(image_size, image_size)
+        response_format["image_size"] = image_size
     return response_format
 
 
@@ -626,10 +642,14 @@ def build_create_kwargs(args, params, input_data, *, store=None, previous_intera
     継続は store を渡さず、サーバー既定 (store=true) に previous_interaction_id チェーンの
     状態管理を任せる（保持期間 Paid 55 日 / Free 1 日）。
     """
+    # flash2 時代のセッションは開始時のモデルのまま続くので、nb3 用の指定を送らない
+    mime_type = params.spec.output_mime_type if params.model_id == params.spec.id else None
     create_kwargs = {
         "model": params.model_id,
         "input": input_data,
-        "response_format": build_response_format(params.aspect_ratio, params.image_size),
+        "response_format": build_response_format(
+            params.aspect_ratio, params.image_size, mime_type
+        ),
         "timeout": params.timeout,
     }
     if store is not None:
@@ -667,6 +687,7 @@ def load_session(session_path):
         _ = data["model_id"]
         # 継続はセッションのモデルで行うため、未知のエイリアス（廃止モデル等）は
         # spec を引けず検証もできない。破損として扱う
+        data["model_alias"] = MODEL_ALIASES.get(data["model_alias"], data["model_alias"])
         if data["model_alias"] not in MODEL_SPECS:
             raise KeyError("model_alias")
         turns = data["turns"]
@@ -854,7 +875,7 @@ def list_available_models(api_key):
     for m in client.models.list():
         name = m.name if hasattr(m, "name") else str(m)
         # "image" を含む Gemini モデルを抽出
-        if "image" in name.lower() and "gemini" in name.lower():
+        if any(k in name.lower() for k in ("image", "banana")) and "gemini" in name.lower():
             # models/ プレフィックスを除去
             model_id = name.replace("models/", "")
             image_models.append(model_id)
@@ -987,6 +1008,9 @@ def generate_chat(args, params, api_key):
     save_session(params.session_path, session_data)
     print(f"\nSession saved: {params.session_path}")
     print(f"To continue: generate_image.py -p '<next prompt>' --session {params.session_path}")
+
+    if not saved_paths:
+        sys.exit(2)
 
     return saved_paths
 

@@ -4,7 +4,7 @@
 
 ## Multi-Turn Editing
 
-Iteratively refine images through conversational editing. Available with **Flash2** (default), **Pro**, and **Lite** models.
+Iteratively refine images through conversational editing. Available with **nb3** (default), **Pro**, and **Lite** models. Google says Lite is not suited to multi-turn sequential editing.
 
 Multi-turn state is handled server-side through the Interactions API: each turn stores its `interaction.id`, and the next turn passes it as `previous_interaction_id` so the model can reference and modify its previous output. Continuation relies on the server default (`store` is true by default), so stored turns persist for the retention window (55 days Paid Tier / 1 day Free Tier). The script records these IDs in a version 2 session file.
 
@@ -14,7 +14,7 @@ Multi-turn state is handled server-side through the Interactions API: each turn 
 uv run -q scripts/generate_image.py \
   -p "A cozy wooden cabin in a snowy forest. Warm light from windows. Evening atmosphere." \
   -c \
-  -o ./output
+  -o ~/Downloads/<名前>
 ```
 
 This creates a session file (e.g., `session_20260210_143000.json`) in the output directory.
@@ -24,8 +24,8 @@ This creates a session file (e.g., `session_20260210_143000.json`) in the output
 ```bash
 uv run -q scripts/generate_image.py \
   -p "Add smoke coming from the chimney and a path of footprints in the snow" \
-  --session ./output/session_20260210_143000.json \
-  -o ./output
+  --session ~/Downloads/<名前>/session_20260210_143000.json \
+  -o ~/Downloads/<名前>
 ```
 
 You can pass `-i`/`-r` on a continuation turn as well; the images are sent as part of that turn.
@@ -41,26 +41,26 @@ You can pass `-i`/`-r` on a continuation turn as well; the images are sent as pa
 
 ## Google Search Grounding
 
-Generate images grounded in real-world data using Google Search. Available with **Flash2** (default) and **Pro** models.
+Generate images grounded in real-world data using Google Search. Available with **nb3** (default) and **Pro** models.
 
 ```bash
 uv run -q scripts/generate_image.py \
   -p "Accurate anatomical diagram of the human heart with labeled chambers and valves. Medical illustration style." \
   -g \
-  -o ./output
+  -o ~/Downloads/<名前>
 ```
 
 Best for: scientific diagrams, factual infographics, current event illustrations.
 
 ## Image Search Grounding
 
-Generate images grounded in image search results. Only available with **Flash2** model.
+Generate images grounded in image search results. Only available with **nb3** model. 実在の人物の Web 画像は使えない。
 
 ```bash
 uv run -q scripts/generate_image.py \
   -p "Photo of the latest iPhone model on a desk" \
   --image-search \
-  -o ./output
+  -o ~/Downloads/<名前>
 ```
 
 Combine with Google Search for maximum accuracy:
@@ -69,7 +69,7 @@ Combine with Google Search for maximum accuracy:
 uv run -q scripts/generate_image.py \
   -p "Accurate photo of the latest Tesla Model Y exterior" \
   --image-search -g \
-  -o ./output
+  -o ~/Downloads/<名前>
 ```
 
 Best for: product photos, real-world object references, current visual trends.

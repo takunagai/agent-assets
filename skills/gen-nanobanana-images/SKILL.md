@@ -1,18 +1,20 @@
 ---
 name: gen-nanobanana-images
-description: "Generate and edit images with Google Gemini image models (Nano Banana series): text-to-image, image editing, multi-turn refinement. Models: Flash2 (balanced), Pro (4K / best text accuracy), Lite (fast 1K draft). Use when the user names Gemini / Nano Banana, or needs infographics and multi-turn edits with Gemini. NOT for: requests naming GPT Image 2 / ChatGPT, and generic \"generate an image\" requests with no model specified (both go to gpt-image-2)."
+description: "Generate and edit images with Google Gemini image models (Nano Banana series): text-to-image, image editing, multi-turn refinement. Models: Nano Banana 3 (default, 1K to 8K), Pro (style-reference slots, premium quality), Lite (fastest 1K draft). Use when the user names Gemini / Nano Banana, or needs infographics and multi-turn edits with Gemini. NOT for: requests naming GPT Image 2 / ChatGPT, and generic \"generate an image\" requests with no model specified (both go to gpt-image-2)."
 ---
 
 # Nano Banana Image Generation
 
 ## Overview
 
-Generate and edit images using Google's Nano Banana series (GA): Flash2/Nano Banana 2 (recommended, balanced speed+features) and Pro/Nano Banana Pro (production quality, highest text accuracy) — both released 2026-05-28 — plus Lite/Nano Banana 2 Lite (fastest, cheapest, 1K draft, released 2026-06-30). Supports text-to-image generation, image editing with input images, and multi-turn iterative refinement with session persistence.
+Generate and edit images using Google's Nano Banana series (GA). **Nano Banana 3** (`nb3`) is the default for most generation and editing. **Nano Banana Pro** (`pro`) is for work that needs its style-reference slots or premium quality. **Nano Banana 2 Lite** (`lite`) is for the fastest 1K drafts. Supports text-to-image generation, image editing with input images, and multi-turn iterative refinement with session persistence.
 
 ### Prerequisites
 
 - **API Key**: `GEMINI_API_KEY` or `GOOGLE_API_KEY` environment variable (get at https://aistudio.google.com/apikey)
-- **Runtime**: [uv](https://docs.astral.sh/uv/) required. Run the script with `uv run -q scripts/generate_image.py ...`; dependencies (`google-genai>=2.11.0`, `Pillow`) are declared in the script's PEP 723 header, which is the source of truth (`requirements.txt` is kept for reference only). No manual `pip install` needed. SDK **>= 2.11.0 required** — the skill uses the Interactions API (`client.interactions.create`), and 2.11.0 is the first release whose interactions transform reliably accepts multiple input blocks (image + text).
+- **Runtime**: [uv](https://docs.astral.sh/uv/) required. Run the script with `uv run -q scripts/generate_image.py ...`; dependencies (`google-genai>=3.8.0,<4`, `Pillow`) are declared in the script's PEP 723 header, which is the source of truth (`requirements.txt` is kept for reference only). No manual `pip install` needed. SDK **>= 3.8.0, < 4 required** — 3.8.0 is the first release with the Nano Banana 3 `image/png` and `8K` options.
+- **Billing**: Nano Banana 3 is available on the paid tier only
+- **Paths**: `scripts/` is relative to the folder that contains this SKILL.md; use an absolute path when calling from elsewhere. Always pass `-o` (without it, images are saved into the current folder)
 
 ## Workflow Decision Tree
 
@@ -21,9 +23,9 @@ Determine which workflow to use:
 1. **Want to create a new image from text?** → Go to [Text-to-Image Generation](#text-to-image-generation)
 2. **Want to edit or modify an existing image?** → Go to [Image Editing](references/editing-and-style-reference.md)
 3. **Want to apply a style from reference images?** → Go to [Style Reference](references/editing-and-style-reference.md) (Pro has official style-reference slots; all models accept references)
-4. **Want to iteratively refine an image over multiple turns?** → Go to [Multi-Turn Editing](references/multi-turn-and-grounding.md) (flash2/pro/lite)
-5. **Need factual/grounded image content?** → Go to [Google Search Grounding](references/multi-turn-and-grounding.md) (flash2/pro)
-6. **Need image-based search results?** → Go to [Image Search Grounding](references/multi-turn-and-grounding.md) (flash2 only)
+4. **Want to iteratively refine an image over multiple turns?** → Go to [Multi-Turn Editing](references/multi-turn-and-grounding.md) (nb3/pro/lite)
+5. **Need factual/grounded image content?** → Go to [Google Search Grounding](references/multi-turn-and-grounding.md) (nb3/pro)
+6. **Need image-based search results?** → Go to [Image Search Grounding](references/multi-turn-and-grounding.md) (nb3 only)
 
 ## Gathering Parameters
 
@@ -34,7 +36,7 @@ Before running the script, collect all required parameters from the user. Follow
 **Do NOT use AskUserQuestion when parameters are already sufficient.** Run the script immediately (with sensible defaults for anything unspecified) in these cases:
 
 - **Called as an image-generation engine by another skill** (e.g. `gen-lifestyle-images`, `print-card-comp`). These skills pass a full prompt and flags; never interrupt them with AskUserQuestion.
-- **The user's instruction already contains the needed parameters** (subject + any model/ratio/size they cared to specify). Fill unspecified params from defaults (model `flash2`, ratio `1:1`, no `-s` unless requested).
+- **The user's instruction already contains the needed parameters** (subject + any model/ratio/size they cared to specify). Fill unspecified params from defaults (model `nb3`, ratio `1:1`, no `-s` unless requested). When editing with `-i`, omit `-a` to keep the input ratio.
 
 AskUserQuestion is **only** for interactive, brand-new requests where the subject or key parameters are genuinely missing.
 
@@ -71,33 +73,34 @@ Example: User says "PREMIUM COFFEE のロゴを作って"
 
 ## Model Selection
 
-Choose the right model for your task. All three are GA models (released 2026-05-28 / Lite 2026-06-30):
+Choose the right model for your task. All three are GA models:
 
-| Feature | Flash2 (推奨) | Pro (最高品質) | Lite (最速最安) |
-|---------|--------------|---------------|----------------|
-| Model ID | `gemini-3.1-flash-image` | `gemini-3-pro-image` | `gemini-3.1-flash-lite-image` |
-| Speed | Fast (~5-15s) | Slower (~15-60s) | Fastest |
-| Resolution | 512px, 1K, 2K, 4K | 1K, 2K, 4K | 1K only |
-| Text Rendering | Good | High accuracy | Basic |
-| Multi-Turn Editing | Yes | Yes | Yes |
-| Google Search | Yes | Yes | No |
-| Image Search | Yes (exclusive) | No | No |
-| Max Images/Prompt | 14 (10 obj + 4 person) | 14 (6 obj + 5 person + 3 style) | 14 (object only) |
-| Aspect Ratios | 10 + 4 ultra (1:4, 4:1, 1:8, 8:1) | 10 standard | 10 standard |
-| Thinking Levels | minimal/high | low/high | minimal/high |
-| Cost | Low | Higher | Lowest |
+| | nb3 (default) | pro | lite |
+|---|---|---|---|
+| Name | Nano Banana 3 | Nano Banana Pro | Nano Banana 2 Lite |
+| Model ID | `gemini-nano-banana-3` | `gemini-3-pro-image` | `gemini-3.1-flash-lite-image` |
+| Resolution | 1K / 2K / 4K / 8K | 1K / 2K / 4K | 1K |
+| Aspect Ratios | 10 + 4 ultra (1:4, 4:1, 1:8, 8:1) | 10 | 10 |
+| Thinking Levels (default) | minimal / medium / high (medium) | low / high | minimal / high (minimal) |
+| Google Search / Image Search | Yes / Yes | Yes / No | No / No |
+| 14 reference images | 10 objects + 4 persons | 6 objects + 5 persons + 3 style | 14 objects |
+| Input / output token limit | 131,072 / 65,536 | 65,536 / 32,768 | 65,536 / 4,096 |
 
-**Recommendation**: Use **Flash2** (default) for most tasks — best balance of quality, speed, and features. Use **Pro** when maximum text rendering accuracy is critical. Use **Lite** for the fastest, cheapest drafts and high-volume batches (1K only, no search grounding).
+`flash2` is accepted as an alias of `nb3`, so existing settings keep working.
 
-### Cost Guide (per image, Standard tier, 2026-07-12, source: https://ai.google.dev/gemini-api/docs/pricing)
+**Recommendation**: Use **nb3** (default) for most tasks. Use **Pro** only when you need the official style-reference slots (3) or consistency across 5 persons, or when text or fine detail breaks with nb3 (1K/2K costs about 2.7–4x nb3). Use **Lite** for drafts where speed matters most (1K costs the same as nb3, so it does not save money; Google says it is not suited to multiple reference images or multi-turn editing).
 
-| Model | 512px | 1K | 2K | 4K |
-|-------|-------|-----|-----|-----|
-| Lite | — | $0.0336 | — | — |
-| Flash2 | $0.045 | $0.067 | $0.101 | $0.151 |
-| Pro | — | $0.134 | $0.134 | $0.24 |
+### Cost Guide (per image, Standard tier, 2026-12-24, source: https://aistudio.google.com/docs/pricing)
 
-**Cost guardrail (agent)**: Before running any execution whose estimated cost exceeds **$0.5** (e.g. Pro 4K, `-N` 4+ images, any 4K batch), present the estimate (image count × unit price) to the user and confirm before generating.
+| Model | 1K | 2K | 4K | 8K |
+|-------|-----|-----|-----|-----|
+| nb3 | $0.0336 | $0.0504 | $0.113 | $0.3402 |
+| Pro | $0.134 | $0.134 | $0.24 | — |
+| Lite | $0.0336 | — | — | — |
+
+These are image output costs only. Thinking (nb3: $7.50 per 1M tokens, default `medium`), input, and search are billed separately.
+
+**Cost guardrail (agent)**: Before running any execution whose estimated cost exceeds **$0.5** (e.g. nb3 8K × 2, nb3 4K × 5, Pro 2K × 4), present the estimate (image count × unit price) to the user and confirm before generating.
 
 ## Prompt Construction
 
@@ -169,7 +172,7 @@ Rules:
 
 Generate a new image from a text prompt.
 
-### Basic Generation (Flash2 — default)
+### Basic Generation (nb3 — default)
 
 ```bash
 uv run -q scripts/generate_image.py \
@@ -195,7 +198,8 @@ uv run -q scripts/generate_image.py \
 | Model not found | Model ID may have changed; run `--list-models` to check |
 | No images in response | Prompt may be filtered; simplify content (script exits 2) |
 | Rate limit / 5xx | Script classifies by `status_code` and auto-retries with backoff (max 3) |
-| 4K timeout | Auto-adjusted to 420s when `--image-size 4K` |
+| 4K / 8K timeout | Auto-adjusted to 420s when `--image-size` is `4K` or `8K` |
+| `--thinking-level low` with nb3 | Not accepted (the API returns 400 for `low`); the script stops before calling. Use `minimal` / `medium` / `high` |
 | Old-format session cannot be continued | The session predates the Interactions API; start a new one with `-c` |
 | Import error | Run via `uv run -q scripts/generate_image.py ...` (do not call `python3` directly; dependencies come from the PEP 723 header) |
 
@@ -203,4 +207,4 @@ For detailed error codes and API specifications, see `references/api-reference.m
 
 ## Dependencies
 
-Dependencies are declared in the PEP 723 header of `scripts/generate_image.py` (`google-genai>=2.11.0`, `Pillow>=10.0.0`) and resolved automatically by `uv run`. `requirements.txt` mirrors them for reference; keep the two in sync when bumping versions.
+Dependencies are declared in the PEP 723 header of `scripts/generate_image.py` (`google-genai>=3.8.0,<4`, `Pillow>=10.0.0`) and resolved automatically by `uv run`. `requirements.txt` mirrors them for reference; keep the two in sync when bumping versions.
