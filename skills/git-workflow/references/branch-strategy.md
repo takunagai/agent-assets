@@ -1,215 +1,60 @@
-# ブランチ戦略詳細ガイド
+# ブランチ戦略
 
-## ブランチ構成
+どの型を使うかは、リポジトリの今の構成で決める。新しい型を持ち込まない。
 
-```
-main (本番)
-  └── develop (開発)
-        ├── feature/xxx (新機能)
-        ├── fix/xxx (バグ修正)
-        └── refactor/xxx (リファクタリング)
-  └── hotfix/xxx (緊急修正)
-  └── release/vX.X.X (リリース)
-```
+| リポジトリの状態 | 型 |
+|---|---|
+| `main` に直接コミットしていて、PR を使っていない | `main` に直接コミットする。ブランチは頼まれたときだけ作る |
+| PR を使っている、または `main` への直接 push が禁じられている | `main` から作業ブランチを切り、PR で戻す |
+| `develop` がある | 下の「develop があるリポジトリ」 |
 
-## 命名規則
+既定のブランチの名前は `git symbolic-ref --short refs/remotes/origin/HEAD` で確かめる（`main` とは限らない）。
 
-### 基本形式
+## 命名
 
-```
-<type>/<issue-number>-<short-description>
-```
+`<type>/<issue 番号>-<短い説明>`。説明は kebab-case。Issue が無ければ番号を省く。
 
-- `type`: ブランチの種類
-- `issue-number`: 関連する Issue 番号（あれば）
-- `short-description`: 短い説明（kebab-case）
+| type | 用途 | 例 |
+|---|---|---|
+| feature | 新機能 | `feature/123-user-authentication` |
+| fix | バグ修正 | `fix/session-timeout` |
+| hotfix | 本番の緊急修正 | `hotfix/1011-critical-data-loss` |
+| release | リリース準備 | `release/v2.0.0` |
+| refactor | リファクタリング | `refactor/optimize-database-queries` |
+| docs | ドキュメント | `docs/api-reference` |
+| experiment | 実験 | `experiment/new-renderer` |
 
-### Type 一覧
-
-| Type | 用途 | 派生元 | マージ先 |
-|------|------|--------|----------|
-| feature | 新機能開発 | develop | develop |
-| fix | バグ修正 | develop | develop |
-| hotfix | 緊急修正 | main | main + develop |
-| release | リリース準備 | develop | main + develop |
-| refactor | リファクタリング | develop | develop |
-| docs | ドキュメント | develop | develop |
-| experiment | 実験的機能 | develop | （削除 or feature へ） |
-
-### 命名例
+## main から切って PR で戻す
 
 ```bash
-# 新機能
-feature/123-user-authentication
-feature/456-payment-integration
-feature/add-dark-mode
-
-# バグ修正
-fix/789-login-error
-fix/session-timeout
-
-# 緊急修正
-hotfix/security-vulnerability
-hotfix/1011-critical-data-loss
-
-# リリース
-release/v2.0.0
-release/v2.1.0-beta
-
-# リファクタリング
-refactor/optimize-database-queries
-refactor/migrate-to-typescript
-
-# ドキュメント
-docs/api-reference
-docs/contributing-guide
-```
-
-## ワークフロー
-
-### Feature 開発
-
-```bash
-# 1. develop から分岐
-git checkout develop
-git pull origin develop
-git checkout -b feature/123-new-feature
-
-# 2. 開発とコミット
-git add .
-git commit -m "feat(module): 機能を実装"
-
-# 3. develop を取り込み（定期的に）
 git fetch origin
-git rebase origin/develop
-
-# 4. プッシュと PR
-git push origin feature/123-new-feature
-# PR: feature/123-new-feature → develop
+git switch -c feature/123-new-feature origin/main
+# 変更し、SKILL.md の「コミットの手順」でコミットする
+git push -u origin feature/123-new-feature
+gh pr create --base main
 ```
 
-### Hotfix
+未コミットの変更があるときは、`git switch` で新しいブランチに持ち越される。ほかの人の変更が混ざっていないか、先に `git status --short` で見る。
 
-```bash
-# 1. main から分岐
-git checkout main
-git pull origin main
-git checkout -b hotfix/critical-fix
+## develop があるリポジトリ
 
-# 2. 修正とコミット
-git add .
-git commit -m "fix(security): 脆弱性を修正"
+| 作業 | 分岐元 | 戻し先 | マージ |
+|---|---|---|---|
+| feature / fix / refactor / docs | develop | develop | Squash merge |
+| release | develop | main と develop | マージコミット |
+| hotfix | main | main と develop | マージコミット |
 
-# 3. main へマージ
-git checkout main
-git merge hotfix/critical-fix
-git tag -a v1.2.1 -m "Hotfix release"
+- PR が必須のリポジトリでは、`main` と `develop` への反映も PR で行う
+- 手元でマージするときは `git merge --no-ff <ブランチ>`。`--no-ff` が無いと早送りになり、マージコミットが残らない
+- hotfix と release は、`main` に入れた後にタグを付け（`git tag -a v1.2.1 -m "v1.2.1"`）、`develop` にも戻す。戻し忘れると、次のリリースで修正が消える
 
-# 4. develop へも反映
-git checkout develop
-git merge hotfix/critical-fix
+## 作業ブランチを最新にする
 
-# 5. ブランチ削除
-git branch -d hotfix/critical-fix
-```
+- まだ push していないブランチ: `git fetch origin` の後に `git rebase origin/<分岐元>`
+- push 済みのブランチ: rebase すると履歴の書き換えになり、強制 push が要る。`git merge origin/<分岐元>` を使う。rebase は本人が頼んだときだけ行う
 
-### Release
+## マージ済みのブランチを消す
 
-```bash
-# 1. develop から分岐
-git checkout develop
-git checkout -b release/v2.0.0
-
-# 2. バージョン更新、バグ修正のみ
-# package.json などのバージョンを更新
-
-# 3. main へマージ
-git checkout main
-git merge release/v2.0.0
-git tag -a v2.0.0 -m "Release v2.0.0"
-
-# 4. develop へも反映
-git checkout develop
-git merge release/v2.0.0
-
-# 5. ブランチ削除
-git branch -d release/v2.0.0
-```
-
-## マージ戦略詳細
-
-### Squash Merge
-
-複数のコミットを1つにまとめる。
-
-**使用する場面：**
-- feature → develop
-- fix → develop
-
-**利点：**
-- develop の履歴がクリーン
-- 1機能 = 1コミット
-
-**コマンド：**
-```bash
-git merge --squash feature/xxx
-git commit -m "feat(module): 機能を追加"
-```
-
-### Merge Commit
-
-マージコミットを作成。
-
-**使用する場面：**
-- hotfix → main
-- release → main
-- develop → main
-
-**利点：**
-- 履歴が保持される
-- いつどのブランチがマージされたか明確
-
-**コマンド：**
-```bash
-git merge --no-ff release/v2.0.0
-```
-
-### Rebase
-
-ベースを最新に更新。
-
-**使用する場面：**
-- feature ブランチを最新の develop に追従させる
-
-**コマンド：**
-```bash
-git checkout feature/xxx
-git rebase develop
-```
-
-## ブランチ保護ルール（推奨）
-
-### main ブランチ
-
-- 直接プッシュ禁止
-- PR 必須
-- レビュー承認必須（1名以上）
-- ステータスチェック必須
-- Force push 禁止
-
-### develop ブランチ
-
-- 直接プッシュ禁止（推奨）
-- PR 必須
-- ステータスチェック必須
-
-## クリーンアップ
-
-マージ済みブランチの定期的な削除：
-
-```bash
-# ローカルのマージ済みブランチを削除
-git branch --merged | grep -v "main\|develop" | xargs git branch -d
-
-# リモートのマージ済みブランチを削除（GitHub の設定で自動化推奨）
-```
+1. `git branch --merged origin/<既定のブランチ>` で候補を出す
+2. 候補の一覧を本人に見せ、消すものの確認を取る
+3. 1 本ずつ `git branch -d <ブランチ>` で消す。`-d` が拒否したら、未マージのコミットがあるので `-D` にせず報告する（Squash merge したブランチも拒否される。PR がマージ済みかを確かめてから、本人に聞く）

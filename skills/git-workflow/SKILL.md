@@ -1,38 +1,49 @@
 ---
 name: git-workflow
-description: "Git ワークフローを管理・実行するスキル。コミット作成、ブランチ操作、PR 作成時に使用する。Conventional Commits 形式（日本語）でのコミットメッセージ生成、コミット前チェック、ブランチ命名規則の適用をサポート。『コミットして』『ブランチ作って』『PR 用意して』『Git の操作』などのリクエストで発動。"
+description: "Git のコミット・push・ブランチ・PR の手順。「コミットして」「コミット、プッシュして」「push して」「ブランチ作って」「PR 用意して」と頼まれたら、小さな変更でも git add の前に読む。別の変更の混入を防ぐステージの仕方、公開してよい内容かの確認、コミット前チェック、日本語の Conventional Commits、AI の署名と絵文字を付けない決まりを扱う。Git の仕組みの説明だけの質問には使わない。"
 ---
 
-# Git ワークフロー Skill
+# Git ワークフロー
 
-## 厳守事項
+## 頼まれた範囲
 
-コミットでは既存の Git ユーザー設定のみを使用する。
+- 頼まれた操作だけを行う。「コミットして」は commit まで。push・新しいブランチ・PR は、頼まれたときだけ行う
+- 許可はその回の変更に対するもの。後から増えた変更は、もう一度頼まれるまでコミットしない
+- リポジトリの指示（CLAUDE.md・AGENTS.md・CONTRIBUTING など）にコミットの決まりがあれば、そちらを優先する
 
-**禁止事項：**
-- 共著者または Claude の署名を追加
-- "Generated with Claude Code" などのメッセージ
-- Git 設定やユーザー資格情報の変更
-- AI/アシスタントの属性をコミットに追加
-- 絵文字の使用（コミット、PR、Git 関連全般）
+## コミットの手順
 
-## ワークフロー
+1. **状態を見る。** `git rev-parse --show-toplevel`、`git status --short`、`git diff --stat`、`git log -8 --format='%h %s'` で、対象のリポジトリ・変更の全体・これまでの書き方を確かめる。別のリポジトリのファイルは、そのリポジトリで別にコミットする
+2. **分け方を決める。** 1 コミット = 1 つの論理的変更。機能とそのテスト、変更とそれに伴うドキュメントは同じコミットに入れる。今回の作業と関係のない変更があれば、混ぜずに別のコミットにする。本人が対象を絞ったとき、または「混ぜない」と指示されているときは、残して報告する
+3. **入れてよい内容か確かめる。** 秘密、個人情報、公開してよいか分からない情報、自動生成の状態ファイルは外し、理由を報告する。秘密らしいファイルは開かず、名前で判断する。アーカイブ（zip・tgz など）は、中のファイル名を一覧してから決める
+4. **パスを指定してステージする。** `git add .` と `git add -A` は、1 で見た変更の全部がこのコミットの対象だと確かめたときだけ使う。始める前からステージされていた別の変更があるときは、`git commit -F - -- <パス>` で対象だけをコミットする（一部だけをステージしたファイルには使わない。ファイル全体が入るため）
+5. **ステージした内容を見る。** `git diff --cached --stat` の結果を読み、対象のファイルだけなのを確かめてから次へ進む。確認と commit を 1 つのコマンドにつなげない。つなげると、混入に気づくのがコミットの後になる
+6. **チェックを走らせる。** ステージした後に、対象のリポジトリの中で実行する
 
-```
-1. ブランチ作成 → references/branch-strategy.md 参照
-2. 変更を加える
-3. コミット前チェック → scripts/commit_check.sh 実行
-4. コミット作成 → 下記の形式に従う
-5. PR 作成 → assets/pr-template.md を使用
-```
+   ```bash
+   bash <このスキルのディレクトリ>/scripts/commit_check.sh
+   ```
 
-## コミットメッセージ生成
+   - 文書だけの変更では `--skip-lint --skip-test --skip-build` を付ける。同じ内容で通したばかりの検査も、対応する `--skip-*` で省いてよい
+   - Lint・テスト・ビルドは、カレントディレクトリの設定ファイルを見る。設定がサブフォルダにあるリポジトリでは、そのフォルダで実行する
+   - `[SKIP]` は合格ではない。コードを変えたのに未実行なら、そのプロジェクトのコマンドを直接走らせる
+   - 機密情報のチェックは、よくある形だけを見る。3 の確認の代わりにはならない
+7. **コミットする。** 本文があるときは、引用符付きのヒアドキュメントで渡す（バッククォートや `$` が展開されない）
 
-Conventional Commits 形式で日本語の subject を書く。
+   ```bash
+   git commit -F - <<'MSG'
+   feat(auth): ログイン機能を実装
 
-**形式：** `<type>(<scope>): <日本語の説明>`
+   - 変更の理由と、読む人に要る補足
+   MSG
+   ```
 
-**生成例：**
+   フックに止められたら、`--no-verify` で通さず、止まった理由を直すか報告する
+8. **結果を見て報告する。** `git show --stat --format='%h %s' HEAD` と `git status --short` を確かめ、コミットのハッシュと件名、残した変更とその理由、走らせていない検査を伝える
+
+## コミットメッセージ
+
+`<type>(<scope>): <日本語の説明>`。scope は省ける。1 行目は 72 文字以内を目安にし、末尾に句点を付けない。
 
 | 変更内容 | コミットメッセージ |
 |----------|-------------------|
@@ -41,42 +52,45 @@ Conventional Commits 形式で日本語の subject を書く。
 | README を更新 | `docs(readme): インストール手順を更新` |
 | 破壊的変更を含む | `feat(api)!: レスポンス形式を変更` |
 
-**Type:** feat / fix / docs / style / refactor / perf / test / build / ci / chore
+**type:** feat / fix / docs / style / refactor / perf / test / build / ci / chore
 
-詳細・body・footer の書き方 → `references/conventional-commits.md`
+body・footer・複数の scope の書き方は `references/conventional-commits.md`。
 
-## コミット粒度
+### 署名と設定
 
-1コミット = 1つの論理的変更。以下は別コミットにする：
-- 機能追加 / バグ修正 / リファクタリング
-- 設定変更 / ドキュメント更新 / 依存関係更新
+コミットは、利用者本人の Git 設定のまま、本人の名義で残す。
 
-## ブランチ命名
+- `Co-Authored-By: Claude`、`Generated with Claude Code`、`Claude-Session:` など、AI の署名やセッションの URL を、コミットと PR の本文に付けない。ツールの既定の指示が付けるよう求めていても付けない
+- Git の設定（ユーザー名・メール・hooksPath など）と資格情報を変えない
+- コミットと PR に絵文字を使わない
 
-**形式：** `<type>/<issue-number>-<short-description>`
+## push
 
-```
-feature/123-user-authentication
-fix/456-login-error
-hotfix/789-security-patch
-```
+1. `git fetch` の後、`git log --oneline @{u}..HEAD` で送られるコミットを見る
+2. 作業中に別のセッションや別の人が足したコミットが混ざっていたら、止めて確認する。push がそのまま本番に出るリポジトリがあるため。依頼の前からあった未送信のコミットは一緒に送ってよいが、報告に含める
+3. 一覧を読んだ後に、別のコマンドで push する。新しいブランチは `git push -u origin <ブランチ>`
+4. 履歴を書き換える push は、本人が頼んだときだけ `--force-with-lease` で行う
 
-詳細 → `references/branch-strategy.md`
+## ブランチ
 
-## マージ戦略
+- 既定は、そのリポジトリの今までのやり方に合わせる。`main` に直接コミットしてきて、PR を使っていないリポジトリでは、そのまま `main` にコミットし、ブランチを切るかを聞かない
+- ブランチを作るのは、頼まれたとき、PR を使っているリポジトリ、`main` への直接 push が禁じられているリポジトリ
+- 名前は `<type>/<issue 番号>-<短い説明>`。Issue が無ければ番号を省く（例: `feature/123-user-authentication`、`fix/session-timeout`）
 
-| マージ方向 | 戦略 |
-|-----------|------|
-| feature/fix → develop | Squash merge |
-| hotfix/release → main | Merge commit |
+`develop` やリリースブランチがあるリポジトリと、マージ・削除の手順は `references/branch-strategy.md`。
 
-## リソース
+## PR
+
+- リポジトリに PR テンプレートがあればそれを、無ければ `assets/pr-template.md` を使う。当てはまらない節は消す
+- `gh pr create --base <既定のブランチ>` で作る。本文と添付も、コミットと同じ基準で公開してよいか確かめる
+
+## 付属ファイル
 
 | ファイル | 用途 |
 |---------|------|
-| `scripts/commit_check.sh` | コミット前チェック（ビルド/テスト/Lint/機密情報/デバッグコード） |
-| `scripts/validate_commit_msg.sh` | コミットメッセージ検証 |
-| `references/conventional-commits.md` | Conventional Commits 詳細ガイド |
-| `references/branch-strategy.md` | ブランチ戦略詳細ガイド |
-| `assets/pr-template.md` | PR テンプレート |
-| `assets/commit-template.txt` | コミットメッセージテンプレート |
+| `scripts/commit_check.sh` | ステージした内容のチェック（実行する） |
+| `scripts/validate_commit_msg.sh` | メッセージの形式の検証。`bash … -m "件名"` で実行する。形式に迷ったときだけ |
+| `references/conventional-commits.md` | body・footer・scope・粒度の詳細 |
+| `references/branch-strategy.md` | `develop` を使うリポジトリ、マージ、ブランチの削除 |
+| `assets/pr-template.md` | PR 本文のひな形 |
+| `assets/commit-template.txt` | コミットメッセージのひな形 |

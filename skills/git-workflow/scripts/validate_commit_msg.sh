@@ -39,7 +39,7 @@ ERRORS=0
 echo -e "${YELLOW}[1/5] 形式チェック${NC}"
 
 # type(scope): subject または type: subject
-PATTERN="^($VALID_TYPES)(\([a-zA-Z0-9_-]+\))?!?: .+"
+PATTERN="^($VALID_TYPES)(\([^()[:space:]]+\))?!?: .+"
 
 if echo "$FIRST_LINE" | grep -qE "$PATTERN"; then
     echo -e "${GREEN}[OK] Conventional Commits 形式に準拠${NC}"
@@ -55,8 +55,8 @@ fi
 # ----------------------------------------
 echo -e "\n${YELLOW}[2/5] 絵文字チェック${NC}"
 
-# 絵文字の正規表現パターン
-if echo "$COMMIT_MSG" | grep -qP '[\x{1F300}-\x{1F9FF}]|[\x{2600}-\x{26FF}]' 2>/dev/null; then
+# macOS の grep は -P に対応していないので perl で調べる（目立つ絵文字と、絵文字表示の指定 U+FE0F）
+if ! printf '%s' "$COMMIT_MSG" | perl -CSD -0777 -ne 'exit(/[\p{Emoji_Presentation}\x{FE0F}]/ ? 1 : 0)'; then
     echo -e "${RED}[FAIL] 絵文字が含まれています（禁止）${NC}"
     ((ERRORS++))
 else
@@ -91,7 +91,7 @@ fi
 # ----------------------------------------
 echo -e "\n${YELLOW}[5/5] Breaking Change チェック${NC}"
 
-if echo "$COMMIT_MSG" | grep -qiE "BREAKING CHANGE:|^[a-z]+(\([a-z0-9_-]+\))?!:"; then
+if echo "$COMMIT_MSG" | grep -qiE "BREAKING CHANGE:|^[a-z]+(\([^()[:space:]]+\))?!:"; then
     echo -e "${GREEN}[INFO] Breaking Change が含まれています${NC}"
     echo "  メジャーバージョンアップが必要です"
 else

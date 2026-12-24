@@ -1,178 +1,166 @@
 #!/bin/bash
-# commit_check.sh - コミット前チェックスクリプト
-# Usage: ./commit_check.sh [options]
-#   --skip-build    ビルドチェックをスキップ
-#   --skip-test     テストをスキップ
-#   --skip-lint     Lint チェックをスキップ
+# commit_check.sh - ステージした内容のコミット前チェック
+# Usage: bash commit_check.sh [--skip-build] [--skip-test] [--skip-lint]
+#   対象リポジトリの中で、git add の後に実行する。
+#   機密情報とデバッグコードは、ステージした差分の追加行だけを調べる（値は表示しない）。
+#   Lint・テスト・ビルドは、カレントディレクトリの設定ファイルを見て実行する。
+# 終了コード: 0 = 失敗なし / 1 = 失敗あり / 2 = 実行できない（引数の誤り、ステージが空など）
 
-set -e
+# set -e は使わない。失敗を数えて最後まで実行し、まとめて報告するため
 
-# Colors
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
-# Options
 SKIP_BUILD=false
 SKIP_TEST=false
 SKIP_LINT=false
 
-while [[ $# -gt 0 ]]; do
-    case $1 in
-        --skip-build) SKIP_BUILD=true; shift ;;
-        --skip-test) SKIP_TEST=true; shift ;;
-        --skip-lint) SKIP_LINT=true; shift ;;
-        *) shift ;;
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --skip-build) SKIP_BUILD=true ;;
+        --skip-test) SKIP_TEST=true ;;
+        --skip-lint) SKIP_LINT=true ;;
+        *)
+            echo "不明なオプション: $1" >&2
+            echo "Usage: bash commit_check.sh [--skip-build] [--skip-test] [--skip-lint]" >&2
+            exit 2
+            ;;
     esac
+    shift
 done
+
+if ! ROOT=$(git rev-parse --show-toplevel 2>/dev/null); then
+    echo "Git リポジトリの中で実行してください" >&2
+    exit 2
+fi
+
+if git -C "$ROOT" diff --cached --quiet; then
+    echo "ステージされた変更がありません。git add の後に実行してください" >&2
+    exit 2
+fi
+
+ERRORS=0
+WARNS=0
+SKIPS=0
+
+ok()   { echo -e "${GREEN}[OK] $1${NC}"; }
+fail() { echo -e "${RED}[FAIL] $1${NC}"; ERRORS=$((ERRORS + 1)); }
+warn() { echo -e "${YELLOW}[WARN] $1${NC}"; WARNS=$((WARNS + 1)); }
+skip() { echo -e "${YELLOW}[SKIP] $1${NC}"; SKIPS=$((SKIPS + 1)); }
+
+run_check() { # run_check <名前> <コマンド...>
+    local name="$1"
+    shift
+    if "$@"; then ok "$name 成功"; else fail "$name 失敗"; fi
+}
+
+has_npm_script() { [ -f package.json ] && grep -q "\"$1\"[[:space:]]*:" package.json; }
 
 echo "========================================"
 echo "  コミット前チェック開始"
 echo "========================================"
 
-ERRORS=0
+# ----------------------------------------
+# 1-2. ステージした差分の追加行を調べる
+# ----------------------------------------
+SECRET_PATTERN="(password|api[_-]?key|secret|token)[[:space:]]*=[[:space:]]*['\"][^'\"]+['\"]|private[_-]?key"
+# 語の途中に当てない（outputs の puts、add( の dd( など）
+DEBUG_PATTERN='console\.(log|debug)|debugger;|var_dump|(^|[^[:alnum:]_.])(print\(|dd\(|puts )'
 
-# ----------------------------------------
-# 1. ハードコードされた値のチェック
-# ----------------------------------------
+SECRET_FILES=""
+DEBUG_FILES=""
+while IFS= read -r -d '' file; do
+    added=$(git -C "$ROOT" diff --cached -U0 --no-color --no-ext-diff -- ":(literal)$file" |
+        sed -n -e '/^+++ /d' -e 's/^+//p')
+    [ -n "$added" ] || continue
+    if grep -qiE "$SECRET_PATTERN" <<<"$added"; then SECRET_FILES="$SECRET_FILES    - $file"$'\n'; fi
+    if grep -qE "$DEBUG_PATTERN" <<<"$added"; then DEBUG_FILES="$DEBUG_FILES    - $file"$'\n'; fi
+done < <(git -C "$ROOT" diff --cached --name-only -z --diff-filter=ACMR)
+
 echo -e "\n${YELLOW}[1/5] ハードコードチェック${NC}"
-
-PATTERNS=(
-    "password\s*=\s*['\"][^'\"]+['\"]"
-    "api[_-]?key\s*=\s*['\"][^'\"]+['\"]"
-    "secret\s*=\s*['\"][^'\"]+['\"]"
-    "token\s*=\s*['\"][^'\"]+['\"]"
-    "private[_-]?key"
-)
-
-STAGED_FILES=$(git diff --cached --name-only)
-HARDCODE_FOUND=false
-if [ -n "$STAGED_FILES" ]; then
-    for pattern in "${PATTERNS[@]}"; do
-        if echo "$STAGED_FILES" | xargs grep -l -i -E "$pattern" 2>/dev/null; then
-            HARDCODE_FOUND=true
-        fi
-    done
-fi
-
-if [ "$HARDCODE_FOUND" = true ]; then
-    echo -e "${RED}[FAIL] ハードコードされた機密情報が見つかりました${NC}"
-    ((ERRORS++))
+if [ -n "$SECRET_FILES" ]; then
+    printf '%s' "$SECRET_FILES"
+    fail "機密情報らしい記述があります（値は表示していません）"
 else
-    echo -e "${GREEN}[OK] ハードコードなし${NC}"
+    ok "既知の形の機密情報は見つかりませんでした"
 fi
 
-# ----------------------------------------
-# 2. デバッグコードのチェック
-# ----------------------------------------
 echo -e "\n${YELLOW}[2/5] デバッグコードチェック${NC}"
-
-DEBUG_PATTERNS=(
-    "console\.log"
-    "console\.debug"
-    "debugger;"
-    "print("
-    "puts "
-    "var_dump"
-    "dd("
-)
-
-DEBUG_FOUND=false
-for pattern in "${DEBUG_PATTERNS[@]}"; do
-    MATCHES=$(git diff --cached -G"$pattern" --name-only 2>/dev/null || true)
-    if [ -n "$MATCHES" ]; then
-        echo -e "${YELLOW}  警告: $pattern が見つかりました:${NC}"
-        echo "$MATCHES" | while read -r file; do
-            echo "    - $file"
-        done
-        DEBUG_FOUND=true
-    fi
-done
-
-if [ "$DEBUG_FOUND" = true ]; then
-    echo -e "${YELLOW}[WARN] デバッグコードが残っている可能性があります（確認してください）${NC}"
+if [ -n "$DEBUG_FILES" ]; then
+    printf '%s' "$DEBUG_FILES"
+    warn "デバッグコードの可能性があります（意図した出力なら問題なし）"
 else
-    echo -e "${GREEN}[OK] デバッグコードなし${NC}"
+    ok "デバッグコードなし"
 fi
 
 # ----------------------------------------
-# 3. Lint チェック
+# 3. Lint
 # ----------------------------------------
-if [ "$SKIP_LINT" = false ]; then
-    echo -e "\n${YELLOW}[3/5] Lint チェック${NC}"
-    
-    if [ -f "package.json" ] && grep -q '"lint"' package.json; then
-        npm run lint && echo -e "${GREEN}[OK] Lint passed${NC}" || { echo -e "${RED}[FAIL] Lint エラー${NC}"; ((ERRORS++)); }
-    elif [ -f "Cargo.toml" ]; then
-        cargo fmt --check && cargo clippy && echo -e "${GREEN}[OK] Lint passed${NC}" || { echo -e "${RED}[FAIL] Lint エラー${NC}"; ((ERRORS++)); }
-    elif [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
-        if command -v ruff &> /dev/null; then
-            ruff check . && echo -e "${GREEN}[OK] Lint passed${NC}" || { echo -e "${RED}[FAIL] Lint エラー${NC}"; ((ERRORS++)); }
-        elif command -v flake8 &> /dev/null; then
-            flake8 . && echo -e "${GREEN}[OK] Lint passed${NC}" || { echo -e "${RED}[FAIL] Lint エラー${NC}"; ((ERRORS++)); }
-        else
-            echo -e "${YELLOW}[SKIP] Python linter が見つかりません${NC}"
-        fi
+echo -e "\n${YELLOW}[3/5] Lint チェック${NC}"
+if [ "$SKIP_LINT" = true ]; then
+    skip "Lint は指定によりスキップ"
+elif has_npm_script lint; then
+    run_check "Lint" npm run lint
+elif [ -f Cargo.toml ]; then
+    run_check "cargo fmt" cargo fmt --check
+    run_check "cargo clippy" cargo clippy
+elif [ -f pyproject.toml ] || [ -f setup.py ]; then
+    if command -v ruff >/dev/null 2>&1; then
+        run_check "Lint" ruff check .
+    elif command -v flake8 >/dev/null 2>&1; then
+        run_check "Lint" flake8 .
     else
-        echo -e "${YELLOW}[SKIP] Lint 設定が見つかりません${NC}"
+        skip "Python linter が見つかりません"
     fi
 else
-    echo -e "\n${YELLOW}[3/5] Lint チェック - スキップ${NC}"
+    skip "Lint 設定が見つかりません"
 fi
 
 # ----------------------------------------
 # 4. テスト
 # ----------------------------------------
-if [ "$SKIP_TEST" = false ]; then
-    echo -e "\n${YELLOW}[4/5] テスト実行${NC}"
-    
-    if [ -f "package.json" ] && grep -q '"test"' package.json; then
-        npm test && echo -e "${GREEN}[OK] テスト passed${NC}" || { echo -e "${RED}[FAIL] テスト失敗${NC}"; ((ERRORS++)); }
-    elif [ -f "Cargo.toml" ]; then
-        cargo test && echo -e "${GREEN}[OK] テスト passed${NC}" || { echo -e "${RED}[FAIL] テスト失敗${NC}"; ((ERRORS++)); }
-    elif [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
-        if command -v pytest &> /dev/null; then
-            pytest && echo -e "${GREEN}[OK] テスト passed${NC}" || { echo -e "${RED}[FAIL] テスト失敗${NC}"; ((ERRORS++)); }
-        else
-            echo -e "${YELLOW}[SKIP] pytest が見つかりません${NC}"
-        fi
+echo -e "\n${YELLOW}[4/5] テスト実行${NC}"
+if [ "$SKIP_TEST" = true ]; then
+    skip "テストは指定によりスキップ"
+elif has_npm_script test; then
+    run_check "テスト" npm test
+elif [ -f Cargo.toml ]; then
+    run_check "テスト" cargo test
+elif [ -f pyproject.toml ] || [ -f setup.py ]; then
+    if command -v pytest >/dev/null 2>&1; then
+        run_check "テスト" pytest
     else
-        echo -e "${YELLOW}[SKIP] テスト設定が見つかりません${NC}"
+        skip "pytest が見つかりません"
     fi
 else
-    echo -e "\n${YELLOW}[4/5] テスト - スキップ${NC}"
+    skip "テスト設定が見つかりません"
 fi
 
 # ----------------------------------------
 # 5. ビルド
 # ----------------------------------------
-if [ "$SKIP_BUILD" = false ]; then
-    echo -e "\n${YELLOW}[5/5] ビルドチェック${NC}"
-    
-    if [ -f "package.json" ] && grep -q '"build"' package.json; then
-        npm run build && echo -e "${GREEN}[OK] ビルド成功${NC}" || { echo -e "${RED}[FAIL] ビルド失敗${NC}"; ((ERRORS++)); }
-    elif [ -f "Cargo.toml" ]; then
-        cargo build && echo -e "${GREEN}[OK] ビルド成功${NC}" || { echo -e "${RED}[FAIL] ビルド失敗${NC}"; ((ERRORS++)); }
-    elif [ -f "go.mod" ]; then
-        go build ./... && echo -e "${GREEN}[OK] ビルド成功${NC}" || { echo -e "${RED}[FAIL] ビルド失敗${NC}"; ((ERRORS++)); }
-    else
-        echo -e "${YELLOW}[SKIP] ビルド設定が見つかりません${NC}"
-    fi
+echo -e "\n${YELLOW}[5/5] ビルドチェック${NC}"
+if [ "$SKIP_BUILD" = true ]; then
+    skip "ビルドは指定によりスキップ"
+elif has_npm_script build; then
+    run_check "ビルド" npm run build
+elif [ -f Cargo.toml ]; then
+    run_check "ビルド" cargo build
+elif [ -f go.mod ]; then
+    run_check "ビルド" go build ./...
 else
-    echo -e "\n${YELLOW}[5/5] ビルド - スキップ${NC}"
+    skip "ビルド設定が見つかりません"
 fi
 
 # ----------------------------------------
 # 結果サマリ
 # ----------------------------------------
 echo -e "\n========================================"
-if [ $ERRORS -eq 0 ]; then
-    echo -e "${GREEN}  全チェック完了 - コミット可能です${NC}"
-    echo "========================================"
-    exit 0
-else
-    echo -e "${RED}  $ERRORS 件のエラーがあります${NC}"
-    echo "========================================"
-    exit 1
+echo "  失敗 $ERRORS 件 / 警告 $WARNS 件 / 未実行 $SKIPS 件"
+if [ "$SKIPS" -gt 0 ]; then
+    echo "  未実行のチェックは、合格として扱わないでください"
 fi
+echo "========================================"
+[ "$ERRORS" -eq 0 ]

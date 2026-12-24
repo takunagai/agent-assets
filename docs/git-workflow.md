@@ -1,6 +1,6 @@
 # git-workflow
 
-Git ワークフロー（ブランチ作成・コミット・PR 作成）を管理・実行するスキルです。Conventional Commits 形式（**日本語 subject**）でのコミットメッセージ生成、コミット前チェック（ビルド/テスト/Lint/機密情報/デバッグコード）、ブランチ命名規則の適用をサポートします。
+Git のコミット・push・ブランチ・PR の手順をそろえるスキルです。別の変更の混入を防ぐステージの仕方、公開してよい内容かの確認、コミット前チェック、Conventional Commits 形式（**日本語 subject**）のメッセージを扱います。
 
 > **方針**: コミットには既存の Git ユーザー設定のみを使い、AI 署名・共著者・"Generated with" メッセージ・絵文字は一切追加しません。配布物としてクリーンに使えるよう設計しています。
 
@@ -41,7 +41,7 @@ skills/git-workflow/
 
 ## クイックスタート
 
-自然言語で発動します。「コミットして」「ブランチ作って」「PR 用意して」「Git の操作」など。
+自然言語で発動します。「コミットして」「コミット、プッシュして」「push して」「ブランチ作って」「PR 用意して」など。
 
 ```
 このバグ修正をコミットして
@@ -53,11 +53,12 @@ skills/git-workflow/
 
 ## 主な機能
 
-- **コミットメッセージ生成**: Conventional Commits 形式（`<type>(<scope>): <日本語の説明>`）で日本語 subject を生成
-- **コミット前チェック**（`scripts/commit_check.sh`）: ビルド / テスト / Lint / 機密情報混入 / デバッグコード残存を検査
-- **コミットメッセージ検証**（`scripts/validate_commit_msg.sh`）: 形式の妥当性をチェック
-- **ブランチ命名規則**: `<type>/<issue-number>-<short-description>`（例: `feature/123-user-authentication`）
-- **マージ戦略ガイド**: feature/fix → develop は Squash merge、hotfix/release → main は Merge commit
+- **コミットの手順**: 状態の確認 → 分け方 → 公開可否 → パスを指定したステージ → ステージの確認 → チェック → コミット → 結果の確認
+- **コミット前チェック**（`scripts/commit_check.sh`）: ステージした差分の追加行から機密情報とデバッグコードを調べ、Lint・テスト・ビルドを実行する。終了コードは 0 = 失敗なし、1 = 失敗あり、2 = 実行できない（ステージが空、引数の誤り）。未実行のチェックは件数で示す
+- **コミットメッセージ検証**（`scripts/validate_commit_msg.sh`）: 形式・絵文字・長さを調べる
+- **push**: 送られるコミットの一覧を見てから送る
+- **ブランチ**: リポジトリの今のやり方に合わせる。`main` に直接コミットしているリポジトリでは、ブランチを切らない。名前は `<type>/<issue 番号>-<短い説明>`（番号は省ける）
+- **マージ**: `develop` があるリポジトリの手順は `references/branch-strategy.md`
 
 ### Type 一覧
 
@@ -77,8 +78,8 @@ skills/git-workflow/
 ## 注意点
 
 - **日本語 subject が前提**です。英語圏のプロジェクトで使う場合は SKILL.md / references の例を読み替えてください（仕組み自体は言語非依存）。
-- **AI 署名・絵文字は付けません**。Co-Authored-By や "Generated with Claude Code" を付ける運用とは方針が逆です。必要な環境では SKILL.md の「厳守事項」を調整してください。
-- コミット粒度は「1 コミット = 1 つの論理的変更」を原則とします。
+- **AI 署名・絵文字は付けません**。Co-Authored-By や "Generated with Claude Code" を付ける運用とは方針が逆です。必要な環境では SKILL.md の「署名と設定」を調整してください。
+- コミット粒度は「1 コミット = 1 つの論理的変更」です。変更に伴うテストとドキュメントは、同じコミットに入れます。
 
 ## 詳細
 
