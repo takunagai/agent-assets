@@ -1,55 +1,60 @@
-# 環境変数・secrets 管理（deploy-astro-cloudflare / Astro 7 + adapter v14）
+# 環境変数と secret（v15 + cf）
 
-Cloudflare Workers 上の Astro での環境変数・シークレットの扱い。値の「置き場所」と「読み取り方」を分けて整理する。
+値の「置き場所」と「読み取り方」を分けて整理する。
 
-## 値の 4 層（置き場所）
+## 置き場所
 
-| 層 | 置き場所 | コミット | 用途 |
-|---|---|---|---|
-| 公開値 | `wrangler.jsonc` の `vars` | 可 | 公開してよい設定値（フラグ・公開エンドポイント等） |
-| ダッシュボード変数 | Cloudflare ダッシュボードの Variables | 対象外 | 環境ごとに変えたい非機密値 |
-| secrets（本番） | `wrangler secret put <KEY>` / `wrangler secret bulk` | 不可 | API キー・トークン等の機密値 |
-| ローカル開発値 | `.dev.vars` | **不可（gitignore 必須）** | ローカルの `astro dev` / `wrangler dev` 用 |
-
-- `.dev.vars` は必ず `.gitignore` に入れる。機密値をリポジトリに含めない。
-- 機密値は出力本文・コミットメッセージ・PR 本文に載せない。参照（`ファイル名:行番号`）かマスク表示で代替する。
-
-## `keep_vars: true`（重要）
-
-`wrangler deploy` はデフォルトで、Cloudflare ダッシュボードに設定した環境変数を**上書き・削除**する。ダッシュボードで vars を管理する運用では、`wrangler.jsonc` に次を設定する。
-
-```jsonc
-{
-  "keep_vars": true
-}
-```
-
-- これがないと、デプロイのたびにダッシュボードの環境変数が消え、本番が動かなくなる。
-- すべての vars を `wrangler.jsonc` で管理する運用なら `keep_vars` は不要（設定ファイルが正）。
-
-## 読み取り方（ランタイム）
-
-サーバーコードでランタイム値（ダッシュボード vars / secrets / バインディング）を読むには、次の 2 通りを使う。
-
-### 1. `cloudflare:workers`（直接アクセス）
+| 種類 | 置き場所 | コミット |
+|---|---|---|
+| 公開してよい値 | `cloudflare.config.ts` の `bindings.text()`・`bindings.json()` | 可 |
+| secret（本番） | 名前は `bindings.secret()` で宣言し、値は Cloudflare に登録する | 値は不可 |
+| secret（ローカル） | `.dev.vars` | 不可（`.gitignore` に入れる） |
+| ビルド時だけ使う値 | Workers Builds の Build variables and secrets | 対象外 |
 
 ```ts
+import { bindings, defineConfig } from 'cf/config';
+
+export default defineConfig({
+  worker: {
+    name: 'my-astro-app',
+    compatibilityDate: '2026-12-01',
+    env: {
+      API_HOST: bindings.text('api.example.com'),
+      API_KEY: bindings.secret(),
+    },
+  },
+});
+```
+
+- **ダッシュボードで足した平文の変数は、次の `cf deploy` で上書きされる。** `cf` に `keep_vars` に当たる設定は無いので、`cloudflare.config.ts` に書く。secret は、設定に書いていなくても配備で消えない
+- 平文の変数と同じ名前の secret があると、変数が secret を置き換えて消す。名前を重ねない
+- 秘密の値を、会話・コミット・PR・ログに載せない。マスク表示も使わず、キー名と有無だけを書く
+
+## 本番の secret を登録する
+
+本人が別ターミナルで行う。エージェントは実行せず、手順だけを案内する（`~/.claude/rules/secret-injection.md` があれば、先に読んで従う）。
+
+```bash
+npx cf workers secrets update <KEY> --worker <Worker 名>
+```
+
+種類（`secret_text`）を選び、入力待ちになってから値を貼って Enter を押す。入力は伏せ字になる。値をコマンドに書いたり、パイプで渡したりしない。本番の Worker にすぐ反映されるものとして扱う。
+
+登録済みかどうかは `npx cf workers secrets list --worker <Worker 名>` の名前で見る。
+
+## 読み取り方
+
+```ts
+// バインディング（KV・D1・R2 など）と変数
 import { env } from 'cloudflare:workers';
+const kv = env.MY_KV;
 
-const apiKey = env.API_KEY;      // 変数・secret
-const kv = env.MY_KV;            // バインディング
-```
-
-### 2. `astro:env/server`（型安全）
-
-`astro.config` でスキーマを定義した場合に使う。型付きでアクセスできる。
-
-```ts
+// 型付きの変数・secret。astro.config の env.schema で定義する
 import { API_KEY } from 'astro:env/server';
 ```
 
 ```js
-// astro.config.mjs（スキーマ定義の例）
+// astro.config.mjs
 import { defineConfig, envField } from 'astro/config';
 
 export default defineConfig({
@@ -61,37 +66,21 @@ export default defineConfig({
 });
 ```
 
-### 使い分け
+`import.meta.env` はビルド時に値が埋め込まれ、実行時の変数や secret を読めない。ビルドは通るのに本番で 500 になるときは、まずこれを疑う。`Astro.locals.runtime` は削除された API で、`cloudflare:workers` の `env` に置き換える。
 
-- バインディング（KV / D1 / R2 / Images 等）へアクセスする → `cloudflare:workers` の `env`
-- 単純な文字列・数値の変数/secret を型安全に扱う → `astro:env/server`
+## 環境ごとの配備（モード）
 
-## `import.meta.env` の罠
-
-`import.meta.env` は**ビルド時にインライン化**される。ランタイムのダッシュボード vars / secrets は読めない。
-
-```astro
----
-// NG: ビルド時に値が固定。ランタイム値は取れない
-const apiKey = import.meta.env.API_KEY;
-
-// OK: ランタイム値を参照
-import { env } from 'cloudflare:workers';
-const apiKey = env.API_KEY;
----
-```
-
-- ビルドは通るのに本番で 500 エラーになる場合、ほぼこの移行漏れが原因。
-- 旧構成の `Astro.locals.runtime.env` は削除済み API。`cloudflare:workers` の `env` へ移行する。
-
-## 環境別ビルド（`CLOUDFLARE_ENV`）
-
-環境はビルド時に確定する。環境ごとに別ビルドしてデプロイする。
+`cloudflare.config.ts` を関数形式にし、`mode` で設定を分ける。環境ごとの設定は合成されないので、モードごとに全体を返す。`name` を変えたときだけ、別の Worker になる。
 
 ```bash
-CLOUDFLARE_ENV=staging astro build && wrangler deploy --env staging
+npx cf build --mode staging
+npx cf deploy --prebuilt
 ```
 
-## Sessions の KV バインディング
+- `--prebuilt` は、ビルドしたときのモードを使う
+- `cf` は `CLOUDFLARE_ENV` を見ない。wrangler の `--env staging` は `--mode staging` に置き換える
+- `cf` は配備のとき、`.env` と `.env.<モード>` から API トークンなどの認証情報も読む
 
-`@astrojs/cloudflare` v14 は Sessions 利用時に KV を自動設定する。デフォルトの KV バインディング名は `SESSION`。変更するには adapter の `sessionKVBindingName` オプションを使う。リージョン間は結果整合（伝播に最大 60 秒）。
+## Sessions
+
+Sessions 用の KV は、名前 `SESSION` で自動で用意される。名前はアダプターの `sessionKVBindingName` で変えられる。使わないなら `astro.config` に `session: false` を書くと、KV も作られない。書き込みは、別の地域に伝わるまで最大 60 秒かかる。

@@ -1,216 +1,192 @@
 ---
 name: deploy-astro-cloudflare
 disable-model-invocation: true
-description: "Astro 7 + @astrojs/cloudflare v14 構成専用の Cloudflare Workers デプロイスキル。Workers Builds（GitHub 連携）・ローカル wrangler deploy・プレビューデプロイの 3 モード。プリフライト検証（バージョン・wrangler.jsonc・認証）、デプロイ完了確認、ロールバックに対応。『デプロイして』『本番に反映』『Cloudflare にデプロイ』『プレビューにデプロイ』などのリクエストで、対象プロジェクトが Astro のとき発動。Next.js + OpenNext 構成は deploy-nextjs-cloudflare を使用。"
+description: "Astro 7.5+ と @astrojs/cloudflare v15（cf CLI・cloudflare.config.ts）構成の Cloudflare Workers デプロイスキル。Workers Builds（GitHub 連携）・ローカル cf deploy・プレビュー（Worker Previews）の 3 モード。プリフライト検証、デプロイ完了確認、ロールバックに対応。v14 + wrangler 構成は互換手順で扱う。『デプロイして』『本番に反映』『Cloudflare にデプロイ』『プレビューにデプロイ』などの依頼で、対象プロジェクトが Astro のとき使う。Next.js + OpenNext 構成は deploy-nextjs-cloudflare を使用。"
 ---
 
-# Astro 7 + Cloudflare Workers デプロイ Skill
+# Astro + Cloudflare Workers デプロイ Skill
 
-## 概要・適用範囲
+`@astrojs/cloudflare` を使う Astro プロジェクトを Cloudflare Workers へ配備する。プリフライト、配備、反映の確認、ロールバックまでを扱う。
 
-Astro アプリケーションを `@astrojs/cloudflare` アダプタ + wrangler 経由で Cloudflare Workers にデプロイする。Workers Builds（GitHub 連携の自動デプロイ）・ローカル `wrangler deploy`・プレビューデプロイの 3 モードに対応し、デプロイ前のプリフライト検証、デプロイ完了確認、ロールバックまでを扱う。
+基準の版（2026-12-24 確認）: astro 7.5.3 / `@astrojs/cloudflare` 15.0.0 / cf 1.4.0。v15 で設定ファイルと CLI が変わった。
 
-> [!important] このスキルは Astro 7 以降 / `@astrojs/cloudflare` v14 以降の構成専用
-> `astro >= 7` かつ `@astrojs/cloudflare >= 14` を前提とする。プリフライト（Step 0）で旧バージョン（`astro < 7` または `@astrojs/cloudflare < 14`）を検出したら**デプロイせず停止**し、次の公式移行ガイドを案内する。
->
-> - Astro 6 → 7: https://docs.astro.build/en/guides/upgrade-to/v7/
-> - Astro 5 → 6（v5 系からは先にこちらを経由）: https://docs.astro.build/en/guides/upgrade-to/v6/
->
-> 旧バージョン向けのデプロイ手順は提供しない（既存プロジェクトも v7 へ更新する方針のため）。
+| | v15（本則） | v14（互換） |
+|---|---|---|
+| 設定ファイル | `cloudflare.config.ts` | `wrangler.jsonc` / `.json` / `.toml` |
+| CLI | `cf` | `wrangler` |
+| ビルド出力 | `.cloudflare/output/v1/` | `dist/`（静的ファイルは `dist/client/`） |
+| 手順 | このファイル | `references/v14-wrangler.md` |
 
-> [!note] Next.js との使い分け
-> Next.js + OpenNext 構成のデプロイは別スキル `deploy-nextjs-cloudflare`（`@opennextjs/cloudflare` 前提。設定・ビルド成果物が異なる）を使う。「デプロイして」だけではトリガーが衝突しうるため、`astro.config.*` があり `@astrojs/cloudflare` を使う構成のときに本スキルを選ぶ。
-
-### 技術スタックの前提
-
-- **フレームワーク**: Astro 7+
-- **アダプタ**: `@astrojs/cloudflare` v14+（`main: "@astrojs/cloudflare/entrypoints/server"` の統一エントリポイント）
-- **デプロイ先**: Cloudflare Workers（static assets 付き。Cloudflare Pages は廃止済み）
-- **デプロイツール**: wrangler（`wrangler.jsonc`）
-- **CI/CD**: Workers Builds（Cloudflare の GitHub 連携）
-- **Node.js**: v22.12.0 以上（奇数メジャーは非対応）
+Next.js + OpenNext 構成は別スキル `deploy-nextjs-cloudflare` を使う。`astro.config.*` があり `@astrojs/cloudflare` を使うときに本スキルを選ぶ。
 
 ## 使い方
 
-- `/deploy-astro-cloudflare` → Workers Builds 経由でデプロイ（デフォルト = モード A）
-- `/deploy-astro-cloudflare --local` → ローカルから `wrangler deploy`（モード B）
-- `/deploy-astro-cloudflare --preview` → プレビューデプロイ（モード C。本番トラフィックに載せない）
-- `/deploy-astro-cloudflare --skip-build` → ビルド事前チェックを省略（緊急時のみ。モード B と併用）
+- `/deploy-astro-cloudflare` → Workers Builds 経由（モード A。既定）
+- `/deploy-astro-cloudflare --local` → 手元から `cf deploy`（モード B）
+- `/deploy-astro-cloudflare --preview` → プレビュー（モード C。本番に載せない）
+- `/deploy-astro-cloudflare --skip-build` → 既存のビルド出力をそのまま配備する（モード B と併用。同じ作業ツリーで `cf build` を済ませた直後だけ）
 
-自然言語でも発動する。「デプロイして」「本番に反映」「Cloudflare にデプロイ」「プレビューにデプロイ」など。
+Claude Code では手動起動専用（`disable-model-invocation: true`）で、自然文では発動しない。
+
+モードの指定が無いときは、`git remote` と Workers Builds の接続を見て決める。remote が無い、または未接続ならモード B にし、そう判断したことを一言伝える。
 
 ---
 
 ## Step 0: プリフライト（全モード共通）
 
-デプロイ前に必ず実行する。詳細な実行コマンド・期待結果・失敗時対処は `references/preflight-checklist.md` に委譲する。要点は以下。
+コマンドと失敗時の対処は `references/preflight-checklist.md`。
 
-1. **バージョン検出** ─ `package.json` の `astro` が `>= 7`、`@astrojs/cloudflare` が `>= 14` であることを確認する。満たさない場合は**停止**し、上記の移行ガイドを案内する（デプロイしない）。
-2. **パッケージマネージャ検出** ─ lockfile で判定する（`pnpm-lock.yaml` → pnpm / `bun.lockb` または `bun.lock` → bun / `package-lock.json` → npm）。以降のコマンドを検出結果に合わせる。
-3. **wrangler 設定検証** ─ `wrangler.jsonc`（または `.json` / `.toml`）で次を確認する。
-   - `main` が `"@astrojs/cloudflare/entrypoints/server"`
-   - `assets.directory`（通常 `"./dist"`）と `assets.binding`（通常 `"ASSETS"`）
-   - `compatibility_date` が設定済み（Node.js API 利用時は `compatibility_flags: ["nodejs_compat"]`）
-   - 設定ファイルが無い場合 ─ シンプルな構成では Astro が自動生成する運用も許容し、その旨を報告する。
-4. **認証・Node 確認（モード B / C のみ）** ─ `wrangler whoami` で Cloudflare 認証を確認し、Node.js が v22.12.0 以上であることを確認する。
-5. **`keep_vars` 確認** ─ ダッシュボードで環境変数を管理する運用のプロジェクトでは、`wrangler.jsonc` に `"keep_vars": true` があることを確認する（無いとデプロイ後に環境変数が消える。次節参照）。
+1. **構成の判定** ─ 次の表で進み方を決める。
 
-最小構成の `wrangler.jsonc` の例:
+   | 検出した構成 | 進み方 |
+   |---|---|
+   | adapter 15 以上 + `cloudflare.config.ts` あり | このファイルの手順で進む |
+   | adapter 15 以上 + wrangler の設定だけ | 停止。ビルドがエラーで止まる構成なので、`references/v14-wrangler.md` の「v15 へ移行する」を案内する |
+   | adapter 15 以上 + どちらの設定も無い | 停止。`cf` は端末の無い実行では確認なしにパッケージを入れ、設定ファイルを書き換える。先に `npx cf init .` を実行して差分を見てもらい、コミットしてから進む |
+   | adapter 14.x | `references/v14-wrangler.md` の手順で進む。v15 への移行は完了報告で一言提案する |
+   | `astro < 7` または adapter 13 以下 | 停止。[v7 への移行ガイド](https://docs.astro.build/en/guides/upgrade-to/v7/)（Astro 5 系は先に [v6](https://docs.astro.build/en/guides/upgrade-to/v6/)）を案内する |
 
-```jsonc
-{
-  "name": "my-astro-app",
-  "main": "@astrojs/cloudflare/entrypoints/server",
-  "compatibility_date": "2025-05-21",
-  "assets": { "directory": "./dist", "binding": "ASSETS" }
-}
+2. **パッケージマネージャ** ─ lockfile で決め、以降の `npx` を読み替える。
+3. **設定の検証** ─ `worker.name`、`compatibilityDate`（`2026-08-04` 以降）、バインディング。
+4. **ダッシュボードだけにある変数** ─ 平文の変数をダッシュボードで管理しているなら、配備の前に `cloudflare.config.ts` へ移す。`cf` には `keep_vars` に当たる設定が無く、配備で上書きされる。
+5. **Node と認証** ─ Node.js 22.23.4 以上（奇数メジャーは非対応）。モード B・C は `npx cf auth whoami`。
+
+最小の `cloudflare.config.ts`:
+
+```ts
+import { defineConfig } from 'cf/config';
+
+export default defineConfig({
+  worker: {
+    name: 'my-astro-app',
+    compatibilityDate: '2026-12-01',
+  },
+});
 ```
+
+`entrypoint` と、`ASSETS`・`SESSION`（KV）・`IMAGES` のバインディングは、書かなければアダプターが補う。
 
 ---
 
-## モード A: Workers Builds 経由（デフォルト）
+## モード A: Workers Builds（既定）
 
-GitHub 連携が設定済みなら、`git push` で Cloudflare 側が自動ビルド・デプロイする。
+本番ブランチへの push で Cloudflare がビルドと配備を行う。
 
-### ワークフロー
+1. プリフライト
+2. `git status` と未 push のコミットを確認する
+3. 未コミットの変更があれば、内容を本人に示して確認し、`git-workflow` スキルの手順でコミットする
+4. 本番ブランチへ push する（`git push origin <本番ブランチ>`）
+5. 反映を確認してから報告する（下の「反映の確認」）。push は配備の開始にすぎず、この時点では完了していない
 
-```
-1. プリフライト → Step 0
-2. 状態確認    → git status / 未プッシュコミット確認
-3. コミット    → 未コミット変更があれば /commit スキルで処理
-4. プッシュ    → git push origin main
-5. 完了確認    → デプロイ完了を確認してから報告（push 直後は未完了）
-```
+Workers Builds 側のコマンドが構成と合っていることを、v15 にして最初の push の前に確かめる。既定の配備コマンドは wrangler 用なので、変えないと配備が失敗する。設定は Worker の Settings → Build にある（変更は本人が行う）。
 
-### 重要: デプロイ完了確認
+| 項目 | v15 での値 |
+|---|---|
+| Build command | `npx cf build`（lint・テストを挟むなら `package.json` のスクリプトにまとめ、その中で `cf build` を呼ぶ） |
+| Deploy command | `npx cf deploy --prebuilt` |
+| Preview command | `npx cf previews deploy` |
 
-`git push` はビルド・デプロイのトリガーにすぎない。**push 直後を「デプロイ完了」と報告しない**。次のいずれかで実際の反映を確認してから完了を報告する。
-
-- `wrangler deployments list` で新しいデプロイ（新 Version ID）が Active になったことを確認する
-- 本番 URL に `curl -sI https://<worker>.workers.dev` で疎通し、更新が反映されたことを確認する
-- ダッシュボードの Worker → Deployments → View build history でビルドログの成功を確認する
-
-### Workers Builds 未設定の場合
-
-1. Cloudflare ダッシュボードで GitHub 連携と Workers Builds をセットアップする（プロジェクト固有のデプロイ引き継ぎ書・セットアップ手順ノートがあれば参照する）。
-2. セットアップ完了まではモード B（ローカルデプロイ）を使う。
+未接続なら、ダッシュボードで GitHub と接続するまでモード B を使う。
 
 ---
 
-## モード B: ローカルデプロイ（`--local`）
+## モード B: ローカル配備（`--local`）
 
-Workers Builds 未設定時、または手元から直接デプロイしたい場合。
+Workers Builds が未接続のとき、または緊急時に使う。接続済みのリポジトリで配備の後に push すると、もう一度配備が走る。
 
-### ワークフロー
+1. プリフライト
+2. 未コミットの変更を確認し、モード A の手順 3 と同じように扱う
+3. **ビルドの直前に**もう一度 `git status --short` を見る。身に覚えのない変更があれば止めて本人に聞く。別のセッションの編集が、確認の後に入り込んで本番に載ったことがある
+4. `npx cf build`（失敗したら配備しない）
+5. `npx cf deploy --prebuilt --dry-run` で、載るバインディングを見る
+6. `npx cf deploy --prebuilt`。直前にビルドした物そのものを載せる
+7. 反映を確認してから報告する
 
+- `cf build` は `package.json` の `build` スクリプトではなく `astro build` を直接実行する。`build` に前処理があるなら、先にそれを実行する
+- タイムアウトは 600000ms（10 分）
+- リモートの設定と食い違うと言われて止まったら、差分を本人に見せる。`--force` は自分の判断で付けない
+- 配備コマンドが権限の確認で拒否されたら、別の方法で通さない。ビルド済みであることと、本人が入力する `! npx cf deploy --prebuilt` を伝え、実行後に反映の確認へ進む
+- push は、本人が頼んだときと remote があるときだけ行う
+
+---
+
+## モード C: プレビュー（`--preview`）
+
+本番の配備を変えずに、確認用の URL を出す。見るだけなら、`npx cf build` の後に `npx astro preview` で手元に立てる方法もある（本番と同じ workerd で動き、公開 URL ができない）。
+
+配備の前に 2 点を確かめる。
+
+- **URL が出る設定か** ─ `workersDev` は、カスタムドメインを設定すると既定で `false` になり、`previewUrls` もそれに従う。このままでは URL が出ない。出すには `previewUrls: true` を足して本番へ 1 回配備する必要がある。公開 URL が増える変更なので、本人に確認する
+- **本番のデータにつながらないか** ─ `cloudflare.config.ts` に D1・KV・R2 の本番の ID を固定で書いていると、プレビューも同じデータを読み書きする。書き込みのあるサイトでは、関数形式にして `isPreview` で分ける
+
+```ts
+import { bindings, defineConfig } from 'cf/config';
+
+export default defineConfig(({ isPreview }) => ({
+  worker: {
+    name: 'my-astro-app',
+    compatibilityDate: '2026-12-01',
+    previewUrls: true,
+    env: {
+      DB: bindings.d1({ id: isPreview ? '<PREVIEW_DATABASE_ID>' : '<PRODUCTION_DATABASE_ID>' }),
+    },
+  },
+}));
 ```
-1. プリフライト → Step 0（認証・Node 確認を含む）
-2. 状態確認    → git status 確認
-3. コミット    → 未コミット変更があれば /commit スキルで処理
-4. ビルド確認  → ビルド事前チェック（--skip-build で省略可）
-5. デプロイ    → deploy スクリプト優先、なければフォールバック（タイムアウト 10 分）
-6. プッシュ    → git push origin main（未プッシュがあれば）
-7. 完了確認    → デプロイログの成功 + 本番 URL 疎通
-```
-
-### デプロイコマンドの決定
-
-`package.json` に `deploy` スクリプトがあればそれを優先する。無ければ次のフォールバックを使う（パッケージマネージャは Step 0 の検出結果に合わせる）。
 
 ```bash
-# フォールバック（npm の例）
-npx astro build && npx wrangler deploy
+npx cf previews deploy --preview-name <名前>
 ```
 
-**タイムアウトは 600000ms（10 分）** に設定する。ビルドが失敗したらデプロイを中止しエラーを報告する（`--skip-build` 指定時はビルド事前チェックをスキップ。ただしデプロイ内部のビルドは走る）。
-
-> [!warning] 二重デプロイに注意
-> Workers Builds が設定済みのリポジトリで `--local` デプロイ後に `git push` すると、ローカルデプロイと Workers Builds の自動デプロイで**二重にデプロイ**が走る。Workers Builds 運用中は原則モード A（push のみ）を使い、`--local` は Workers Builds 未設定時か緊急時に限る。
+- 名前を省くと今のブランチ名になる。結果は JSON で、URL は `preview_urls`（常に最新）と `deployment_urls`（その回だけ）
+- プレビュー URL は誰でも見られる。非公開の内容を人に見せるなら、先に Cloudflare Access をかける（`cf-access-share` スキル）
+- Workers Builds では、Settings → Build → Branch control の「Enable Preview Builds」で、本番以外のブランチの push ごとに作れる。Previews の登場より前に接続した Worker は一度だけ切り替えが要り、**元に戻せない**。切り替えは本人に確認してもらう
 
 ---
 
-## モード C: プレビューデプロイ（`--preview`）
+## 反映の確認
 
-本番トラフィックに影響を与えずにプレビュー URL を発行して検証する。
+1. `npx cf workers deployments list --worker <名前>` の `.deployments[0].versions` で、新しい version が 100% になったことを見る。モード A はビルドに 1〜数分かかるので、30 秒おきに 10 分まで待つ。出力に作者のメールが含まれることがあるので、会話や記録に写さない
+2. 変更したページを開き、変えた内容が出ていることを見る
 
-### ローカル起点（推奨）
+   ```bash
+   curl -sL -o /dev/null -w '%{http_code}\n' "https://<本番ドメイン>/<変更したパス>?v=$(date +%s)"
+   ```
 
-ビルド済み Worker をプレビューとしてアップロードする。本番の Active Deployment は変わらない。
+- 直後は、新しいファイルが 404 になったり古い HTML が返ったりする。10 秒おきに 1 分ほど見直し、それでも変わらなければ失敗として調べる
+- `-L` を付ける。末尾スラッシュへの転送（307）は失敗ではない
+- 進まないときは、Worker の Deployments → View build history でビルドログを見る
+
+## ロールバック
+
+`cf` に Workers 用の rollback コマンドは無い（1.4.0 で確認）。戻したい version を 100% にする配備を作る。本番が切り替わるので、戻し先を示して本人に確認してから実行する。
 
 ```bash
-# エイリアス付きプレビュー URL を発行
-npx wrangler versions upload --preview-alias staging
-# → staging-<WORKER_NAME>.<SUBDOMAIN>.workers.dev
+npx cf workers deployments list --worker <名前>    # 戻し先の version_id を選ぶ
+npx cf workers deployments create --worker <名前> --strategy percentage \
+  --versions '[{"version_id":"<VERSION_ID>","percentage":100}]'
 ```
 
-- 前提: workers.dev サブドメインが有効であること（`workers_dev` 有効時はプレビュー URL がデフォルト有効）。
-- `--preview-alias` を省略しても version 固有のプレビュー URL は発行される（ダッシュボードの Version ID 配下に表示）。
-- エイリアスは英小文字始まり・英小文字/数字/ハイフンのみ。
+- ダッシュボードの Deployments からも戻せる
+- 戻るのはコードと静的ファイルだけ。D1 や KV のデータ、スキーマは戻らない
+- Workers Builds を使っているなら、原因のコミットも直す。直さないと、次の push で同じ問題が本番に出る
 
-### Workers Builds 利用時
+## 環境変数と secret
 
-非本番ブランチへの push でプレビューを出せるが、**デフォルトでは無効**。ダッシュボードで「Builds for non-production branches」を有効化する必要がある。有効化すると、非本番ブランチの deploy コマンドが既定で `npx wrangler versions upload` となり、プレビュー URL が version 配下に表示される。
+詳細は `references/secrets-and-env.md`。
 
----
+- 実行時の値は `import { env } from 'cloudflare:workers'` か `astro:env/server` で読む。`import.meta.env` はビルド時に固定され、実行時の値を読めない
+- 公開してよい値は `cloudflare.config.ts` の `bindings.text()`。secret は `bindings.secret()` で名前だけを宣言し、値は本人が別ターミナルで入力する（エージェントは実行しない）
+- 秘密の値は、会話・コミット・ログに載せない。マスク表示も使わず、キー名と有無だけを書く
 
-## デプロイ後確認・ロールバック
+## コマンドに迷ったとき
 
-- **履歴確認**: `wrangler deployments list` で直近のデプロイ・Version ID・Active 状態を確認する。
-- **疎通確認**: 本番 URL に `curl -sI` で疎通し、想定どおり更新されたことを確認する。
-- **ロールバック**: 異常時は `wrangler rollback` で直前のデプロイへ戻す。`wrangler deployments list` で戻し先の Version ID を確認してから実行する。
+`cf` は 2026-12-08 に 1.0 になったばかりで、変わりうる。記憶で組まず `npx cf <コマンド> --help` か `npx cf cli search "<やりたいこと>"` で確かめる。`cloudflare` MCP が接続済みなら、`docs` で文書を検索し、`execute` で Workers Builds API を読んでもよい。
 
----
+## 参照
 
-## MCP 連携（接続済みなら優先。CLI が実行骨格）
-
-公式プラグイン `cloudflare` の MCP サーバーが接続済み（OAuth 認証済み）なら、次を CLI コマンドの代わりに使ってよい。未接続・未認証の場合は従来どおり CLI で続行する。
-
-- **デプロイ状態確認** ─ 第一手段は `wrangler deployments list`。`cloudflare` MCP の `execute` から Workers Builds API（GET）を呼んでもよい。
-- **本番ログ確認** ─ 第一手段は `wrangler tail`。`cloudflare` MCP の `execute` から Workers Observability API を呼ぶ方法は、Read only スコープで使えるか未検証。
-- **ドキュメント疑問点の確認** ─ `cloudflare` MCP の `docs` ツール（OAuth 認証が必要）。未接続時は developers.cloudflare.com を直接参照する。
-- 汎用的な wrangler の作法・ベストプラクティスは、公式プラグイン同梱スキル `wrangler` / `workers-best-practices` を参照する。
-
----
-
-## 環境変数・secrets の要点
-
-詳細は `references/secrets-and-env.md` に委譲する。要点のみ。
-
-- **ランタイム値の読み取り**: サーバーコードでは `import { env } from 'cloudflare:workers';` で環境変数・バインディング（`env.MY_KV` 等）に直接アクセスする。型安全にするなら `astro.config` でスキーマ定義し `import { MY_VAR } from 'astro:env/server';` を使う。
-- **`import.meta.env` の罠**: `import.meta.env` はビルド時にインライン化されるため、**ランタイム値（ダッシュボードの vars / secrets）は読めない**。サーバーで動的な値が必要なら必ず `cloudflare:workers` の `env` を使う。
-- **secrets**: 本番の secret はユーザーが別ターミナルで `wrangler secret put <KEY>` を対話入力する（即時デプロイを伴う。手順は `~/.claude/rules/secret-injection.md`。エージェントは実行しない）、ローカル開発は `.dev.vars`（gitignore 必須）。公開してよい値は `wrangler.jsonc` の `vars`。
-- **`keep_vars: true`**: `wrangler deploy` はデフォルトでダッシュボード設定の環境変数を上書き・削除する。ダッシュボード管理の vars を使う運用では必須。
-- **機密値はレスポンス・コミット・ログに載せない**。マスク表示も使わず、キー名と存在の有無だけを書く。
-
-> [!note] `Astro.locals.runtime` は削除済み
-> 旧構成（Astro 5 / 6・adapter v13 以前）の `Astro.locals.runtime.env` は削除済み API。移行対象であり、新規コードでは使わない（`cloudflare:workers` の `env` へ移行する）。
-
----
-
-## エラー対応（要約）
-
-頻出のみ。全量と v7 / v14 固有の落とし穴は `references/troubleshooting.md` を参照。
-
-| エラー | 対応 |
-|--------|------|
-| ビルド失敗 | エラー内容を確認し修正。v7 更新直後は Rust コンパイラの HTML 厳格化 / Markdown プロセッサ変更が原因になりやすい（troubleshooting 参照） |
-| wrangler 認証切れ | `wrangler login` で再認証（CI は API トークン） |
-| デプロイ後に環境変数が消えた | `wrangler.jsonc` の `"keep_vars": true` を確認 |
-| サーバーで `Astro.locals.runtime` が undefined | 旧 API。`cloudflare:workers` の `env` へ移行 |
-| Workers Builds 失敗 | ダッシュボードの View build history でビルドログを確認 |
-| 二重デプロイ | Workers Builds 設定済みで `--local` + push を併用していないか確認 |
-
----
-
-## 参照ドキュメント
-
-- `references/preflight-checklist.md` ─ プリフライト各項目の実行コマンド・期待結果・失敗時対処
-- `references/secrets-and-env.md` ─ 環境変数の 4 層整理・`keep_vars`・`astro:env` と `cloudflare:workers` の使い分け・環境別ビルド
-- `references/troubleshooting.md` ─ エラー対応表（v7 / v14 固有の落とし穴を含む）
-- プロジェクト固有のデプロイ引き継ぎ書・知見ノート（Workers Builds セットアップ手順、環境変数設定、過去のエラー事例集など）があれば参照する
-
-## 注意事項
-
-- デプロイ（モード B）のタイムアウトは 10 分（600000ms）に設定する。
-- `astro dev` / `astro preview` は Cloudflare Vite plugin 経由で本物の Workers ランタイム（workerd）上で動くため、`wrangler dev` を別途使う必要はない。
-- 環境はビルド時に確定する。環境別デプロイは `CLOUDFLARE_ENV=<env名> astro build && wrangler deploy` のように環境ごとに別ビルドする。
+- `references/preflight-checklist.md` ─ プリフライトのコマンド・期待結果・失敗時の対処
+- `references/secrets-and-env.md` ─ 値の置き場所と読み取り方、環境別の配備
+- `references/troubleshooting.md` ─ エラー対応表
+- `references/v14-wrangler.md` ─ adapter v14 + wrangler の手順と、v15 への移行
+- プロジェクトの `docs/` に配備の手順書があれば、先に読む（ビルドコマンドや版の固定はプロジェクトごとに違う）

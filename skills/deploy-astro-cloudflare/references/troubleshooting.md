@@ -1,55 +1,50 @@
-# トラブルシューティング（deploy-astro-cloudflare / Astro 7 + adapter v14）
+# トラブルシューティング（v15 + cf）
 
-デプロイ・ビルド・ランタイムのエラー対応。まず一般エラー、続いて v7 / v14 固有の落とし穴。
+v14 + wrangler 構成に固有の症状は `v14-wrangler.md`。
 
-## 一般エラー
-
-| 症状 | 原因・対処 |
-|---|---|
-| `wrangler: command not found` | wrangler 未インストール。`npm install -D wrangler` か PM 経由で用意（`npx` / `pnpm dlx` / `bunx` で実行してもよい） |
-| 認証エラー | `wrangler login` で再認証。CI は `CLOUDFLARE_API_TOKEN` を設定 |
-| デプロイ後に環境変数が消えた | `wrangler.jsonc` に `"keep_vars": true` があるか確認（`secrets-and-env.md` 参照） |
-| Workers Builds が失敗 | ダッシュボードの Worker → Deployments → View build history でビルドログを確認 |
-| 本番でエラーが再現するがログを追いたい | `wrangler tail` で本番ログを確認する |
-| `git push` が失敗 | リモートとの差分を確認。`git pull --rebase` を検討 |
-| 二重デプロイ | Workers Builds 設定済みで `--local` デプロイ後に push すると自動デプロイと重複。Workers Builds 運用中はモード A（push のみ）を使う |
-| Node バージョン不一致 | Astro 7 は Node v22.12.0 以上が必須（奇数メジャー v23 等は非対応）。nvm / Volta で切り替え |
-| アセットアップロード遅延 | タイムアウトを延長して再試行（デプロイは 10 分に設定） |
-
-## ランタイム（環境変数・バインディング）
+## 配備
 
 | 症状 | 原因・対処 |
 |---|---|
-| サーバーで `Astro.locals.runtime` が undefined | `Astro.locals.runtime` は削除済み API（v5 / v6 コードの残骸）。`import { env } from 'cloudflare:workers';` へ移行 |
-| サーバーで `import.meta.env` の値が undefined | `import.meta.env` はビルド時インライン化されランタイム値を読めない。`cloudflare:workers` の `env` を使う |
-| ビルドは通るが本番で 500 エラー | 上記いずれかの環境変数移行漏れが最有力。サーバーコードの値取得方法を確認 |
-| Sessions が効かない / KV エラー | Sessions 利用時、adapter が KV を自動設定する。デフォルト binding 名は `SESSION`。`sessionKVBindingName` の指定と KV 名前空間を確認 |
-| 画像変換が失敗 | `imageService` のデフォルトは `'cloudflare-binding'`（Images binding を自動プロビジョン）。用途に応じ `'cloudflare'` / `'compile'` / `'passthrough'` を検討 |
+| ``Found `wrangler.jsonc` but no `cloudflare.config.ts` `` でビルドが止まる | adapter 15 は wrangler の設定を読まない。`v14-wrangler.md` の「v15 へ移行する」に従う。メッセージが勧める `--bundler vite` は cf 1.4.0 の `migrate` に無いので、付けずに実行する |
+| `cf can't run this project until its Wrangler config is migrated` | 同上。端末の無い実行では、`cf` は移行せずに止まる |
+| `Migration incomplete. Resolve every cf migrate TODO` | `cloudflare.config.ts` の TODO を直し、先頭の `throw` を消す |
+| `no root config found at .../.cloudflare/output/v1/config.json` | `--prebuilt` の対象が無い。先に `npx cf build` |
+| `This build output is for a Preview` | プレビュー用の出力が残っている。本番へ出すなら `npx cf build` をやり直す |
+| `More than one account available` | `CLOUDFLARE_ACCOUNT_ID` か `accountId` でアカウントを決める |
+| 認証エラー | 本人が `npx cf auth login`。CI は `CLOUDFLARE_API_TOKEN` |
+| 配備の後に変数が消えた | ダッシュボードだけにあった平文の変数。`cloudflare.config.ts` へ移す（`secrets-and-env.md`） |
+| Workers Builds が失敗する | Worker の Deployments → View build history を見る。v15 にした直後なら、Build・Deploy・Preview の各コマンドが wrangler のままでないかを先に見る |
+| プレビューの URL が出ない・PR に「No Preview URL」と出る | `previewUrls` が無効か、`cf` が 1.0 より古い |
+| 同じ内容が 2 回配備される | Workers Builds に接続済みのリポジトリで `--local` の後に push した。普段はモード A だけを使う |
+| 本番のログを見たい | `npx cf observability tail --worker <名前>`。先に Workers Logs を有効にする（`worker.observability: { enabled: true }`） |
+| Node の版が合わない | Node.js 22.23.4 以上。奇数メジャーは非対応 |
 
-## v7 アップデート後にビルドが落ちる（新しい典型原因）
-
-Astro 7 は Rust 製コンパイラ・Rust 製 Markdown プロセッサ（Sätteri）・Vite 8（Rolldown）がデフォルト。v6 まで通っていたビルドが v7 で落ちる新しい原因がある。
-
-| 症状 | 原因・対処 |
-|---|---|
-| HTML 構文エラーでビルド失敗 | Rust コンパイラで HTML 構文が厳格化。未クローズタグはエラー、不正ネストの自動補正は廃止。該当箇所の HTML を修正する |
-| remark / rehype プラグインが動かない | Markdown 処理が Sätteri（Rust 製）デフォルトに。既存プラグインは移行するか、暫定的に `@astrojs/markdown-remark` へ切り戻す |
-| `src/fetch.ts` 関連の衝突 | `src/fetch.ts` が advanced routing の予約ファイル名に。同名ファイルがあると衝突する。adapter の `fetchFile` オプションで回避可 |
-| Vite プラグインが動かない | Vite 8（Rolldown）ベースに。Vite 固有プラグインは Vite 8 対応を確認 |
-| 改行由来の空白で表示が崩れる | `compressHTML` のデフォルトが `true` → `'jsx'` に変更。空白の扱いが変わったための表示差を確認 |
-
-## v14 固有
+## 実行時（環境変数・バインディング）
 
 | 症状 | 原因・対処 |
 |---|---|
-| サードパーティ統合（Sentry 等）のサーバーラップが壊れる | v14 で内部の仮想エントリ名が変わり、旧エントリ名に依存する統合が機能しなくなる事例がある（統合側が観測した新名は `virtual:cloudflare/worker-entry`。adapter CHANGELOG には明記されず、統合側 issue での観測）。統合側を v14 対応バージョンへ更新する |
-| `astro dev` が OOM でクラッシュ | advanced routing（`src/fetch.ts`）+ 大規模アプリで dev server が OOM する事例（withastro/astro #17181、"unable to reproduce" でクローズ）。最新アダプタ（v14.1.1 以上）へ更新のうえ、再現時は issue を参照 |
-| ランタイムキャッシュがレスポンスをブロック | v14 は `ExecutionContext.waitUntil` をキャッシュプロバイダへ転送し、stale-while-revalidate 等をバックグラウンド化する。ブロックが見られる場合はアダプタ更新を確認 |
+| `Astro.locals.runtime` が undefined | 削除された API。`import { env } from 'cloudflare:workers'` へ移す |
+| サーバーで `import.meta.env` の値が undefined | ビルド時に固定される。`cloudflare:workers` の `env` を使う |
+| ビルドは通るが本番で 500 | 上の 2 つのどちらかが最有力 |
+| Sessions が効かない・KV のエラー | KV は名前 `SESSION` で自動で用意される。`sessionKVBindingName` を変えたなら、同じ名前のバインディングがあるかを見る |
+| 画像の変換が失敗する | `imageService` の既定は `'cloudflare-binding'`（Images のバインディングを自動で用意）。`'cloudflare'`・`'compile'`・`'custom'`・`'passthrough'` も選べる |
+| プリレンダーで `node:fs` などが使えない | 既定では workerd で動く。`prerenderEnvironment: 'node'` にする |
 
-## 旧バージョンの残骸
+## Astro 7 に上げた後にビルドが落ちる
 
 | 症状 | 原因・対処 |
 |---|---|
-| `_worker.js as an asset` エラー | 旧構成（Astro 5 / pre-v13）の名残。v14 は `main: "@astrojs/cloudflare/entrypoints/server"` の統一エントリポイントで `_worker.js` を静的アセットとして出力しないため、`public/.assetsignore` は不要。`main` が旧値（`dist/_worker.js/index.js` 等）のままなら統一エントリポイントへ直す |
-| `platformProxy` 関連の警告/エラー | `platformProxy` は v14 に存在しない。`astro.config` から削除する（ローカルランタイムは `astro dev` / `astro preview` が workerd 上で動くことで代替） |
-| Cloudflare Pages 前提の設定・エラー | Cloudflare Pages サポートは廃止。Workers（static assets 付き）一本。Pages 固有設定（`_routes.json` 等）は不要 |
+| HTML の構文エラー | Rust 製コンパイラで厳しくなった。閉じ忘れや不正な入れ子を直す |
+| remark / rehype のプラグインが動かない | Markdown の処理が Sätteri に変わった。プラグインを移すか、`@astrojs/markdown-remark` に戻す |
+| `src/fetch.ts` の衝突 | advanced routing の予約名になった。ファイル名を変えるか、`astro.config` の `fetchFile` で別名にする（`null` で無効）。アダプターではなく Astro 本体の設定 |
+| Vite のプラグインが動かない | Vite 8（Rolldown）への対応を確かめる |
+| 改行に由来する空白で表示が崩れる | `compressHTML` の既定が JSX 方式に変わった。表示の差を見る |
+
+## 古い構成の残骸
+
+| 症状 | 原因・対処 |
+|---|---|
+| `_worker.js as an asset` のエラー | Astro 5 時代の構成の名残。`dist/_worker.js` を指す設定を消す |
+| `platformProxy`・`configPath` の警告やエラー | 削除された設定。`astro.config` から消す |
+| Cloudflare Pages 前提の設定（`_routes.json` など） | アダプターの Pages 対応は廃止。Workers へ移す |
