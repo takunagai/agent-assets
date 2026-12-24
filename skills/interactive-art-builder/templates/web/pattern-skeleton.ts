@@ -54,7 +54,8 @@ export async function stopPatternLayer(): Promise<void> {
   }
 }
 
-// 最小例: charge/energy に応じて 1 レイヤーだけ鳴らす。実装時はレイヤーを増やす
+// 最小例: 溜め中の心拍（charge）と、解放後のハット（energy）の 2 レイヤー。実装時はレイヤーを増やす。
+// "bd" などのドラム名はサンプルを読み込まないと鳴らないので、内蔵シンセ（sine / white 等）で組む
 // （元実装は heartbeat / groove / afterglow / ambient の 4 レイヤー構成だった）
 const PATTERN_CODE = `
 setcps(100/60/4)
@@ -62,8 +63,15 @@ setcps(100/60/4)
 const charge = signal(() => __artworkControl.charge)
 const energy = signal(() => __artworkControl.energy)
 
-s("bd*4")
-  .decay(0.1).sustain(0)
-  .gain(energy.mul(0.5).add(0.1))
-  .lpf(charge.mul(3000).add(400))
+stack(
+  note("36 ~ 36 ~")
+    .s("sine").attack(0.001).decay(0.14).sustain(0)
+    .gain(charge.mul(1.15))
+    .lpf(charge.mul(2500).add(150)),
+
+  s("white*8")
+    .decay(0.04).sustain(0)
+    .gain(energy.mul(0.45))
+    .hpf(4000)
+)
 `;

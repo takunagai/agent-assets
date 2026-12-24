@@ -2,7 +2,7 @@
 
 Heartburst（旧称 CatharsisField）制作工程（`docs/skill-plan.md` 5節・`docs/process-log.md` 全フェーズ。Phase 9〜13 の改良・モバイル対応・改名を含む）で実証済みの落とし穴。同じ罠に二度ハマらないための一覧。各項目は「症状 → 原因 → 対処」の3点セット。
 
-コード位置は、行番号で示した項目（Phase 8 までの初版）と、関数名・定数名で示した項目（Phase 9 以降）がある。行番号は参照実装の改修でずれるので、合わなければ名前で検索する。
+コード位置は参照実装 Heartburst のもの（場所は SKILL.md の「参照実装」）。ウェブ版は関数名・定数名で検索する。項目を足すときも、行番号でなく名前で示す（改修でずれるため）。
 
 ## Processing / p5
 
@@ -15,32 +15,32 @@ Heartburst（旧称 CatharsisField）制作工程（`docs/skill-plan.md` 5節・
 ### p5 v2 の FES（Friendly Error System）が偽陽性で fps を殺す
 
 - **症状**: HSB 4引数の `stroke()` を「Invalid input」と誤検知し、毎フレーム数千件のログが出て最大のボトルネックになる
-- **原因**: p5 v2 の入力検証が誤検知する（`web/src/main.ts:40` 付近）
-- **対処**: 本番ビルドで `p5.disableFriendlyErrors = true` を必須にする（`(p5 as unknown as {...}).disableFriendlyErrors = true`、`web/src/main.ts:40`）
+- **原因**: p5 v2 の入力検証が誤検知する（`src/main.ts` 付近）
+- **対処**: 本番ビルドで `p5.disableFriendlyErrors = true` を必須にする（`(p5 as unknown as {...}).disableFriendlyErrors = true`、`src/main.ts`）
 
 ### p5 2.3.3 は型定義を同梱していない
 
 - **症状**: `import p5 from "p5"` が型エラーになる（型定義が見つからない）
-- **原因**: p5 2.3.3（2026-09-07 公開、2026-09-24 時点の最新版）は、package.json の `types` / `exports` が `./types/p5.d.ts` を指しているのに、配布物に `.d.ts` が 1 つも入っていない。2.3.0〜2.3.2 には同梱されている（`npm pack p5@<版> --dry-run` で実測）。`@types/p5` は v1 用で v2 の API と合わない
-- **対処**: `"p5": "2.3.2"` に固定して同梱の型を使う（Heartburst は 2.3.0 で問題なし）。2.3.3 以降が必要なら、使う API だけを宣言した型定義ファイル（例: `src/p5-shim.d.ts`）で補う（スモークテスト作品 Prism Pop の対処）。新しい版を入れるときは `npm pack p5@<版> --dry-run --json` で `.d.ts` の有無を確かめる
+- **原因**: p5 2.3.3 だけの不具合。この版は、package.json の `types` / `exports` が `./types/p5.d.ts` を指しているのに、配布物に `.d.ts` が 1 つも入っていない。2.3.0〜2.3.2 と、2.3.4・2.4.0 には同梱されている（`npm pack p5@<版> --dry-run` で実測、2026-12-24）。`@types/p5` は v1 用で v2 の API と合わない
+- **対処**: 2.3.3 を避け、2.3.4 以降を使う（描画の挙動を実作品で確かめてあるのは 2.3.0 と 2.3.3）。2.3.3 の既存作品は、版を上げるか、使う API だけを宣言した型定義ファイル（例: `src/p5-shim.d.ts`）で補う。新しい版を入れるときは `npm pack p5@<版> --dry-run --json` で `.d.ts` の有無を確かめる
 
 ### pixelDensity(1) は createCanvas の後でないと効かない
 
 - **症状**: retina 環境で描画が重く、解放時にアニメーションが停止・スローモーション化する
 - **原因**: retina の既定 pixelDensity(2) は 3024x1964 で約2380万ピクセル/フレームの描画になる。p5 v2 では `pixelDensity(1)` を `createCanvas` の**前**に呼ぶと無効
-- **対処**: `createCanvas` の後に呼ぶ（ネイティブ Processing: `processing/Heartburst/Heartburst.pde:114`。ウェブ p5: `web/src/main.ts:1519-1520`、`p.createCanvas(...)` の直後に `p.pixelDensity(1)`）。検証は `canvas.width` の実測で行う
+- **対処**: `createCanvas` の後に呼ぶ（ネイティブ Processing: `processing/Heartburst/Heartburst.pde:114`。ウェブ p5: `src/main.ts`、`p.createCanvas(...)` の直後に `p.pixelDensity(1)`）。検証は `canvas.width` の実測で行う
 
 ### p5.noise はネイティブ Processing の noise() より桁違いに遅い
 
 - **症状**: 4000粒子×60fps で idle が 30fps に落ちる
-- **原因**: p5.js（ウェブ版）の `noise()` 実装がネイティブより大幅に重い（`web/src/visuals.ts:302` 付近にコメントあり）
-- **対処**: 粒子ごとに4フレームに1回の再計算（スロット分散）+ lerp 平滑化で視覚品質を保ったまま計算量を1/4に削減する（`web/src/visuals.ts:317-320` 付近）
+- **原因**: p5.js（ウェブ版）の `noise()` 実装がネイティブより大幅に重い（`src/visuals.ts` 付近にコメントあり）
+- **対処**: 粒子ごとに4フレームに1回の再計算（スロット分散）+ lerp 平滑化で視覚品質を保ったまま計算量を1/4に削減する（`src/visuals.ts` 付近）
 
 ### ループ不変値の巻き上げ（色キャッシュ・getAmp）
 
 - **症状**: 粒子ごとに毎フレーム同じ値を再計算・再取得している（例: analyser 読み出しを粒子ごと4000回呼んでいた）
 - **原因**: ループ不変値をループ内に置いている（/simplify の指摘パターンの再発）
-- **対処**: `getAmp()` の呼び出しをフレームあたり1回に巻き上げる（`web/src/main.ts:1654`、コメント「analyser 読み出しは1フレーム1回」）。契約：ループ不変値はループ外へ。Particle の色も HSB 分解をコンストラクタで済ませ `display()` では再計算しない
+- **対処**: `getAmp()` の呼び出しをフレームあたり1回に巻き上げる（`src/main.ts`、コメント「analyser 読み出しは1フレーム1回」）。契約：ループ不変値はループ外へ。Particle の色も HSB 分解をコンストラクタで済ませ `display()` では再計算しない
 
 ### stroke 状態の描画間漏れ（点描画への切り替え時）
 
@@ -52,7 +52,7 @@ Heartburst（旧称 CatharsisField）制作工程（`docs/skill-plan.md` 5節・
 
 - **症状**: 「クリックしても動かない」─ 起動はしているがウィンドウが無反応
 - **原因**: `Processing cli --run` は JVM を debugger 接続（jdwp suspend=y）で起動し、親の CLI runner が死ぬと JVM が孤児化する
-- **対処**: 起動スクリプトはフォアグラウンドシェル内 `&` ではなく、永続するバックグラウンド実行で立ち上げる（`bin/start.sh:58`）
+- **対処**: 起動スクリプトはフォアグラウンドシェル内 `&` ではなく、永続するバックグラウンド実行で立ち上げる（`bin/start.sh:58`）。止めるときは、直接の子だけでなく子孫までたどって止める（`templates/native/start-template.sh` の `kill_tree`）。CLI だけを止めると JVM が残る
 
 ### Processing のメイン .pde 名はフォルダ名と一致が必須
 
@@ -102,24 +102,24 @@ Heartburst（旧称 CatharsisField）制作工程（`docs/skill-plan.md` 5節・
 
 - **症状**: 約344Hz超の Karplus-Strong プラック音が物理的に組めない（ペンタトニック音列がほぼ全滅）＋ループ内 BiquadFilter が不安定警告を出す
 - **原因**: Web Audio の DelayNode フィードバックループの最小遅延が128サンプルという制約がある
-- **対処**: KS 合成はリアルタイムのフィードバックループで組まず、起動時に JS で**オフライン合成**して `AudioBuffer` バンク化する（`web/src/audio/heartburst-engine.ts:1020-1061`、`renderKarplusStrong()`）。音程が正確になり再生コストも極小、警告も根絶できる
+- **対処**: KS 合成はリアルタイムのフィードバックループで組まず、起動時に JS で**オフライン合成**して `AudioBuffer` バンク化する（`src/audio/heartburst-engine.ts`、`renderKarplusStrong()`）。音程が正確になり再生コストも極小、警告も根絶できる
 
 ### analyser 読み出し（getAmp）の巻き上げ
 
-- 上記「Processing/p5」節の「ループ不変値の巻き上げ」と同一事象・同一対処（`web/src/audio/heartburst-engine.ts:1101`, `web/src/main.ts:1654`）。契約はプラットフォーム共通
+- 上記「Processing/p5」節の「ループ不変値の巻き上げ」と同一事象・同一対処（`src/audio/heartburst-engine.ts`, `src/main.ts`）。契約はプラットフォーム共通
 
 ### Strudel worklet の initAudio タイミング
 
 - **症状**: `initAudioOnFirstClick()` を使うと AudioWorkletNode エラーが出続ける
 - **原因**: ゲートのクリックは既に消費済みのため、`initAudioOnFirstClick` は「次のクリック」を待ち続けてしまい間に合わない
-- **対処**: ユーザー操作後であれば `initAudio()` を明示的に await する（`web/src/audio/pattern.ts:44-46`）
+- **対処**: ユーザー操作後であれば `initAudio()` を明示的に await する（`src/audio/pattern.ts`）
 
 ### autoplay ゲート ─ タッチは「指を離した時」にしか解錠できない
 
 - **症状**: PC では鳴るのに、スマホでは音が全く出ない（Strudel 層も起動しない）
 - **原因**: ブラウザの autoplay 制約で、初回ユーザー操作までは音が出せない。さらに HTML の user activation は、マウスなら `pointerdown` で成立するが、**タッチでは `pointerup` / `touchend` まで成立しない**。導入ゲートの `pointerdown` で `AudioContext.resume()` を呼び、その解決を `await` していたため、スマホでは ctx が suspended のまま止まっていた
 - **対処**:
-  - 制約は演出に変換する。「画面に触れて、溜めて、解放する」の導入オーバーレイを置く（`web/src/main.ts:1028-1062`）
+  - 制約は演出に変換する。「画面に触れて、溜めて、解放する」の導入オーバーレイを置く（`src/main.ts` の `initOverlayGate()`）
   - `start()` は `resume()` を待たずに配線まで済ませる。`pointerup` / `touchend` / `click` / `keydown` のたびに、止まっていれば `resume()` する常駐リスナーを置く（`heartburst-engine.ts` の `installUnlockListeners()`）。iOS の着信・バックグラウンド復帰で止まった場合もこれで戻る
   - Strudel 層は ctx の `statechange` で running になってから起動する（`whenRunning()`）
   - 音声の起動を待つ間に指が離れていたら、溜めでなくタップとして扱う。離し済みのまま charging に入ると、次のタップまで抜けられない
@@ -144,7 +144,7 @@ Heartburst（旧称 CatharsisField）制作工程（`docs/skill-plan.md` 5節・
 
 - **症状**: 音楽の拍に演出（着弾・光の点滅）を合わせたいが、Strudel から現在の拍位置を取る API が無い
 - **原因**: 拍の管理は Strudel 内部のスケジューラ（`@strudel/core` の Cyclist）にある
-- **対処**: `initStrudel()` の戻り値（repl）の `scheduler` が持つ `num_cycles_at_cps_change` / `seconds_at_cps_change` / `cps` / `latency` から、Cyclist 自身の発音時刻の式 `(cycle - n0) / cps + s0 + latency` で換算する。内部フィールドなので、欠損時は同じ cps の自前クロックへ退避する（`pattern.ts` の `StrudelClock`）。光を音に合わせるときは、出力レイテンシを引いた「聞こえている位置」を使う
+- **対処**: `initStrudel()` の戻り値（repl）の `scheduler` から、Cyclist 自身の発音時刻の式 `(cycle - n0) / cps + s0 + latency` で換算する。`cps` と `latency` は同名のフィールド、n0 と s0 は版で場所が違う ─ `@strudel/web` 1.3.0（参照実装）は `num_cycles_at_cps_change` / `seconds_at_cps_change`、1.4.0（`@strudel/core` 1.3.0）は `checkpoint.cycles` / `checkpoint.seconds`。内部フィールドなので版を固定し、欠損時は同じ cps の自前クロックへ退避して `console.warn` を出す（黙って退避すると、版を上げたときのずれに気づけない）。上げるときは `@strudel/core` の `cyclist.mjs` で名前を確かめる（`pattern.ts` の `StrudelClock`）。光を音に合わせるときは、出力レイテンシを引いた「聞こえている位置」を使う
 
 ### Strudel 層にダッキング・analyser を効かせるには出力を奪う
 
@@ -172,7 +172,7 @@ Heartburst（旧称 CatharsisField）制作工程（`docs/skill-plan.md` 5節・
 
 - **症状**: 「振って解放」が iOS で反応しない
 - **原因**: iOS の `DeviceMotionEvent.requestPermission()` はユーザー操作の中でしか通らず、タッチでは `pointerdown` が user activation にならない
-- **対処**: 導入ゲートのタッチで `touchend` に一度だけ許可要求を仕掛ける（`main.ts` の `requestMotionPermission`）
+- **対処**: 導入ゲートのタッチで `touchend` に一度だけ許可要求を仕掛ける（参照実装は振る操作をやめたので、今のコードには無い）
 
 ### 消音スイッチ対策とマイク入力は両立しない
 
@@ -184,7 +184,7 @@ Heartburst（旧称 CatharsisField）制作工程（`docs/skill-plan.md` 5節・
 
 - **症状**: 振って解放すると、iOS の「取り消す - 入力」ダイアログが出る
 - **原因**: iOS 標準のシェイクで取り消し。入力欄の履歴は、要素を消して新しい要素に差し替えても OS 側に残る
-- **対処**: iOS（iPad 含む）だけ、テキスト入力を OS 標準のダイアログ（`window.prompt`）に切り替える。振る操作とページ内の入力欄を同じ画面に置かない
+- **対処**: 振る操作とテキスト入力のどちらか片方だけにする。参照実装は振る操作をやめ、全端末でページ内の入力欄に統一した。入力を `window.prompt` へ逃がすのは避ける ─ 開いている間はスクリプトが止まって音も止まり、閉じた後も次のタップまで鳴らない（一度この対処を入れて、実機で撤回した）
 
 ## SuperCollider
 
@@ -300,4 +300,4 @@ Heartburst（旧称 CatharsisField）制作工程（`docs/skill-plan.md` 5節・
 
 - **症状**: パターン層に Strudel（`@strudel/web`）を組み込むと、作品全体のライセンス方針に波及する
 - **原因**: Strudel は AGPLv3（組込側もソース公開必須、SaaS 条項あり）
-- **対処**: 公開計画をユーザーに質問する段階で自動的に告知する。Heartburst では「web/ を AGPLv3 でソース公開して Strudel を続行」を実装前にユーザー承認で確定した（`web/LICENSE`）。ソース非公開が必須の案件では Strudel を使わない選択肢も提示する
+- **対処**: 公開計画をユーザーに質問する段階で自動的に告知する。Heartburst では「web/ を AGPLv3 でソース公開して Strudel を続行」を実装前にユーザー承認で確定した（`LICENSE`）。それでもソースの公開を後回しにして、本番公開だけが先に進んだ。ソースの公開と作品画面からのリンクは、最初のデプロイと同時に済ませる。ソース非公開が必須の案件では Strudel を使わない選択肢も提示する

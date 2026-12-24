@@ -1,6 +1,6 @@
 # stack-native.md ─ SuperCollider + Processing + Tidal 実装ガイド
 
-ネイティブ版の実装ガイド。参照実装: `~/Projects/Game/heartburst`（sc/main.scd, processing/Heartburst/*.pde, bin/start.sh, bin/test-osc.scd）。
+ネイティブ版の実装ガイド。参照実装: Heartburst の `native/`（sc/main.scd, processing/Heartburst/*.pde, bin/start.sh, bin/test-osc.scd。場所は SKILL.md の「参照実装」）。`bin/start.sh` は初期の版で、止め方に不具合がある。起動スクリプトは `templates/native/start-template.sh` を使う。
 
 ## 構成
 

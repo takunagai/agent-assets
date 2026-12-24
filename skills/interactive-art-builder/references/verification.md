@@ -2,11 +2,11 @@
 
 「動いた気がする」を禁止する（`docs/skill-plan.md` 設計原則 5）。すべての検証は数値・ログ・画像データという再現可能な証拠を残す。Heartburst（旧称 CatharsisField）では Phase 5〜7 と Phase 9〜11（`docs/process-log.md`）で以下の手法を実測している。
 
-**ブラウザの使い分け**: 状態を変える検証（再読み込み・モバイル表示の模擬・CPU スロットル）は、自前の Chrome for Testing を使う agent-browser で行う。chrome-devtools MCP を普段使いの Chrome に繋いだままだと、選択中タブがユーザーのタブへ移って誤操作する（`pitfalls.md` 検証節）。下の 1 節は chrome-devtools の例だが、同じ合成は agent-browser の eval でもできる。
+**ブラウザの使い分け**: 状態を変える検証（再読み込み・モバイル表示の模擬・CPU スロットル）は、自前の Chrome for Testing を使う agent-browser で行う。chrome-devtools MCP を普段使いの Chrome に繋いだままだと、選択中タブがユーザーのタブへ移って誤操作する（`pitfalls.md` 検証節）。
 
-## 1. chrome-devtools MCP での PointerEvent 合成 E2E
+## 1. PointerEvent 合成の E2E（agent-browser）
 
-ウェブ版はマウス・タッチ操作が入力の起点。初版の状態機械は `idle → pointerdown → charging → pointerup → releasing →(1frame)→ decay →(約3秒)→ idle`。参照実装は Phase 9-1 で解放を 2 段に分け、`idle → charging → inhale（吸い込み。着弾時刻まで待つ）→ impact（ヒットストップ）→ decay → idle` になった（`web/src/main.ts:7`、`game-feel.md`）。自動実行するのは「ゲート突破・pop 連打・溜め→解放」の一連で、人手なしで再現する（`docs/process-log.md:121`）。
+ウェブ版はマウス・タッチ操作が入力の起点。初版の状態機械は `idle → pointerdown → charging → pointerup → releasing →(1frame)→ decay →(約3秒)→ idle`。参照実装は Phase 9-1 で解放を 2 段に分け、`idle → charging → inhale（吸い込み。着弾時刻まで待つ）→ impact（ヒットストップ）→ decay → idle` になった（`src/main.ts`、`game-feel.md`）。自動実行するのは「ゲート突破・pop 連打・溜め→解放」の一連で、人手なしで再現する（`docs/process-log.md:121`）。
 
 **到達状態**: コンソールエラー 0 件で idle → charging →（解放の状態）→ decay → idle まで遷移し、各段階でスクリーンショット・amp 値が取得できること。
 
@@ -14,15 +14,15 @@
 
 構造:
 
-1. `mcp__chrome-devtools__navigate_page` でページを開く
-2. 初回操作は**導入オーバーレイのゲート**を経由する。`#overlay` 要素への `pointerdown` が `AudioContext` 起動を兼ねる（`web/src/main.ts:1032-1062`）。`mcp__chrome-devtools__evaluate_script` でこの要素に対して合成 `PointerEvent` を dispatch するか、`mcp__chrome-devtools__click` で直接クリックする
-3. 以降の操作は canvas 要素（`sketch-container` 配下、`web/src/main.ts:1548-1549,1556-1563`）に対する `pointerdown` → 一定時間の `pointermove` なし待機（charging） → `pointerup`（release）のシーケンスを合成する
+1. `agent-browser --session <作品名> open <URL>` でページを開く
+2. 初回操作は**導入オーバーレイのゲート**を経由する。`#overlay` 要素への `pointerdown` が `AudioContext` 起動を兼ねる（`src/main.ts` の `initOverlayGate()`）。`agent-browser --session <作品名> eval --stdin` に、この要素へ合成 `PointerEvent` を dispatch するスクリプトを渡すか、`agent-browser --session <作品名> click "#overlay"` でクリックする
+3. 以降の操作は canvas 要素（`sketch-container` 配下、`src/main.ts` の `pointerdown` / `pointerup` の登録）に対する `pointerdown` → 一定時間の `pointermove` なし待機（charging） → `pointerup`（release）のシーケンスを合成する
 4. pop 連打は `pointerdown` → 即 `pointerup` を短間隔で複数回
 
 実証済みの合成イベント骨格（Heartburst で使用。座標・待機は作品の状態機械に合わせて調整）:
 
 ```js
-// evaluate_script 内。bubbles/cancelable/pointerId/isPrimary/buttons を揃えないと拾われない
+// agent-browser eval --stdin に渡す。bubbles/cancelable/pointerId/isPrimary/buttons を揃えないと拾われない
 const fire = (target, type, x, y) => target.dispatchEvent(new PointerEvent(type, {
   bubbles: true, cancelable: true, clientX: x, clientY: y,
   pointerId: 1, isPrimary: true, button: 0, buttons: type === 'pointerdown' ? 1 : 0 }));
@@ -33,7 +33,7 @@ const fire = (target, type, x, y) => target.dispatchEvent(new PointerEvent(type,
 
 ## 2. 音響の数値検証
 
-**Web**: `window.__heartburstAudio`（`web/src/main.ts:114`）経由で `getAmp()` を呼び出し、RMS 振幅をサンプリングする。実装は `AnalyserNode.getFloatTimeDomainData` → 二乗平均平方根（`web/src/audio/heartburst-engine.ts:1101-1106`）。実測値（`docs/process-log.md:122`）: pop 0.83 / charge 0.18 / release 0.59 / 減衰後 0.003。
+**Web**: `window.__heartburstAudio`（`src/main.ts`）経由で `getAmp()` を呼び出し、RMS 振幅をサンプリングする。実装は `AnalyserNode.getFloatTimeDomainData` → 二乗平均平方根（`src/audio/heartburst-engine.ts`）。実測値（`docs/process-log.md:122`）: pop 0.83 / charge 0.18 / release 0.59 / 減衰後 0.003。
 
 **到達状態**: 各状態遷移の直後に `getAmp()` を呼び、無音期待の状態（idle・decay 後）で 0 に近い値、release 直後にピークが出ることを数値で確認する。
 
@@ -51,7 +51,7 @@ while (i := data.find(b'/sc/amp', i)) >= 0:
     # OSC: "/sc/amp\0"(8B) + ",f\0\0"(4B) + big-endian float
     if i + 16 <= len(data): vals.append(struct.unpack('>f', data[i+12:i+16])[0])
     i += 8
-print(f"packets={len(vals)} nonzero={sum(v>0.01 for v in vals)} max={max(vals):.3f}")
+print(f"packets={len(vals)} nonzero={sum(v>0.01 for v in vals)} max={max(vals, default=0):.3f}")
 EOF
 ```
 
@@ -81,9 +81,9 @@ EOF
 
 MCP のスクリーンショットツールはツール呼び出し間のレイテンシがあり、「解放直後のピーク」のような狙った瞬間を外しやすい（`docs/process-log.md:128`）。
 
-**対処**: `mcp__chrome-devtools__evaluate_script` でページ内 JS を実行し、`canvas.toDataURL()` を呼んで**同期的・原子的に**その瞬間のフレームをキャプチャする。狙ったタイミングが厳密でない場合は、`base64` 文字列の長さ（データ量）を継続的にプローブし、描画が最も密になる瞬間（= データ量ピーク）を特定してから撮影する、という手法が実証済み（OG 画像撮影、`docs/process-log.md:128`）。
+**対処**: `agent-browser eval --stdin` でページ内 JS を実行し、`canvas.toDataURL()` を呼んで**同期的・原子的に**その瞬間のフレームをキャプチャする。狙ったタイミングが厳密でない場合は、`base64` 文字列の長さ（データ量）を継続的にプローブし、描画が最も密になる瞬間（= データ量ピーク）を特定してから撮影する、という手法が実証済み（OG 画像撮影、`docs/process-log.md:128`）。
 
-**到達状態**: `toDataURL()` の呼び出しとキャプチャしたい状態変化（release 発火など）が同一の `evaluate_script` 呼び出し内、またはポーリングで数十ms単位の粒度に収まっている。
+**到達状態**: `toDataURL()` の呼び出しとキャプチャしたい状態変化（release 発火など）が同一の `eval` 呼び出し内、またはポーリングで数十ms単位の粒度に収まっている。
 
 ## 6. 成果物提示規約
 
@@ -95,7 +95,7 @@ MCP のスクリーンショットツールはツール呼び出し間のレイ�
 
 `dispatchEvent` で作った PointerEvent はマウス相当の経路しか通らず、タッチ固有の制約（`pointerdown` では音声を解錠できず、指を離した時に初めて解錠できる）を再現できない。Heartburst ではマウスの E2E が全部通ったまま、スマホで完全に無音だった。
 
-手順（agent-browser が起動した Chrome の CDP に直接つなぐ）:
+手順（agent-browser が起動した Chrome の CDP に直接つなぐ。接続先は `agent-browser --session <作品名> get cdp-url`）:
 
 1. `Emulation.setTouchEmulationEnabled`（`enabled: true`）でタッチ端末として振る舞わせる
 2. `Input.dispatchTouchEvent` で `touchStart` → 待機 → `touchEnd` を送る（ブラウザが本物のタッチとして扱う）
@@ -127,7 +127,8 @@ MCP のスクリーンショットツールはツール呼び出し間のレイ�
 数値が正しくても、見た目が良いとは限らない。演出を足したら「スクショ → 判断 → 修正」を複数周回す（Heartburst Phase 9-2 は 5 周）。
 
 - 状態ごと（idle・溜め・満充填・着弾直後・余韻の後半）に撮る。余韻の後半・満充填の保持中のような「長く続く状態」ほど空虚になりやすい
-- 狭い画面（390×844 等）でも撮り、UI の重なりを見る
+- 狭い画面（390×844 等）でも撮り、UI の重なりと、主役の大きさが PC と同じくらいの存在感かを見る
+- 画質の自動切り替えがある作品は、同じ場面を各段で撮って並べ、質感がそろっているかを見る
 - 撮った画像はユーザーに見える形で提示してから判断を仰ぐ（6 節）
 
 何を見るかは `game-feel.md` の「見た目の評価ループで直したもの」を参照。

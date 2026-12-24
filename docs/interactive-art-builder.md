@@ -2,7 +2,7 @@
 
 **ビジュアル × サウンド × 操作**のインタラクティブ・アート作品を、アイデア出しから実装・検証・公開まで一気通貫で作るワークフロースキルです。「なんか気持ちいい作品を作りたい」程度の曖昧な状態から始めても、3 ラウンドの対話ウィザードでコンセプトを固め、動く・鳴る・触れる作品に到達します。
 
-実作品での実証を経て抽出したワークフローです（初出作品: [Heartburst（旧称 CatharsisField）](https://heartburst.nagai-shouten.workers.dev/) ─ マウス長押しで緊張を溜め、離した瞬間に爆発させるカタルシス装置）。2026-09 の改良（ゲームフィール・楽器・物語・声・日英対応）とスマホ実機対応で得た知見も還流済みです。
+実作品での実証を経て抽出したワークフローです（初出作品: [Heartburst（旧称 CatharsisField）](https://play.nagai-shouten.com/works/heartburst/) ─ マウス長押しで緊張を溜め、離した瞬間に爆発させるカタルシス装置）。2026-09 の改良（ゲームフィール・楽器・物語・声・日英対応）とスマホ実機対応で得た知見も還流済みです。
 
 ## できること
 
@@ -23,7 +23,7 @@
 | 入力 | マウス・タッチ（スマホ実機で検証済み）。マイク（声で溜める）は参照実装の知見あり。カメラは実験的 |
 | 外部依存 | ウェブ: Node.js + pnpm。ネイティブ: Homebrew（SuperCollider / Processing / GHC は対話中に導入手順を案内） |
 | 対話ツール | AskUserQuestion 対応環境で最良。非対応環境では番号付きリストに自動フォールバック |
-| ライセンス注意 | ウェブ版で Strudel（パターン音楽層）を使うと **AGPLv3**（作品ソースの公開義務）。ウィザードが公開計画の質問時に必ず告知します。パターン層なしなら制約なし |
+| ライセンス注意 | ウェブ版で Strudel（パターン音楽層）を使うと **AGPLv3**（作品ソースの公開義務）。ウィザードが公開計画の質問時に必ず告知し、公開するときは、ソースの公開と作品画面からのリンクを最初のデプロイと同時に済ませます。パターン層なしなら制約なし |
 
 ## インストール
 
@@ -31,6 +31,13 @@
 git clone git@github.com:takunagai/agent-assets.git ~/Projects/agent-assets
 ln -s /Users/$USER/Projects/agent-assets/skills/interactive-art-builder ~/.agents/skills/interactive-art-builder
 ln -s ../../.agents/skills/interactive-art-builder ~/.claude/skills/interactive-art-builder
+```
+
+常用しない場合は、作品のフォルダにだけ置くと、ほかのプロジェクトのスキル一覧を圧迫しません。上の 2 つの `ln -s` の代わりに、作品のフォルダで次を実行します。
+
+```bash
+mkdir -p .claude/skills
+ln -s ~/Projects/agent-assets/skills/interactive-art-builder .claude/skills/interactive-art-builder
 ```
 
 スキル本体の構成:
