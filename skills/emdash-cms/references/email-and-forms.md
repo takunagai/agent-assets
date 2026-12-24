@@ -1,292 +1,189 @@
-# EmDash メール & フォーム リファレンス
+# EmDash のメールとフォーム
 
-> [!note] 基準
-> 本リファレンスは emdash 0.29.0（2026-07-10 リリース）/ 2026-07-13 検証を基準とする。`@emdash-cms/cloudflare` と `@emdash-cms/plugin-forms` も同じく 0.29.0 系。作業開始前に `pnpm view emdash version` で現行版を確認する。Cloudflare Email Service は 2026-07-13 時点で public beta（GA 未達）のため、料金・上限・提供状況は公式ドキュメント（`https://developers.cloudflare.com/email-service/`）で都度確認する。
+基準: emdash 1.8.0 / @emdash-cms/plugin-forms 0.2.17（2026-12-24 確認）。正本は公式の [Email Setup](https://docs.emdashcms.com/guides/email/) と [Deploy to Cloudflare](https://docs.emdashcms.com/deployment/cloudflare/) の Email の節。
 
-## 全体構成図
+## 全体の流れ
 
 ```
-                    ctx.email.send()
-Forms プラグイン等  ───────────────────▶  EmDash メールパイプライン
-（email:send 消費）                        email:beforeSend
-                                              → email:deliver（exclusive・1 個だけ）
-                                              → email:afterSend
-                                                   │
-                                                   ▼
-                              transport プラグイン（hooks.email-transport:register）
-                              ─ 公式一択: cloudflareEmail()（@emdash-cms/cloudflare/plugins）
-                                                   │
-                                                   ▼
-                              Cloudflare Email Service（send_email Worker binding）
-                                                   │
-                                                   ▼
-                                            実際のメール送信
+Forms などのプラグイン（email:send）        EmDash 本体（マジックリンク・招待など）
+        │ ctx.email.send()                          │
+        ▼                                           │
+  email:beforeSend                                  │
+        ▼                                           ▼
+  email:deliver ─ 配信役（有効なのは常に 1 つ）
+        ├─ cloudflareEmail()   → Cloudflare Email Service（send_email バインディング）
+        └─ 内蔵の SMTP         → 手持ちの SMTP サーバー（管理画面か EMAIL_SMTP_* で設定）
+        ▼
+  email:afterSend（プラグインが送ったメールだけ）
 ```
 
-magic link ログイン・チーム招待・コメント通知など EmDash コア機能のメールも、すべてこの `email:deliver` transport 経由で配信される。**transport が設定されていない Cloudflare 上のデプロイでは、開発コンソール向けのスタブしか無く、これらのメール依存フローは "Email is not configured" で失敗する。**
+マジックリンクや招待などの本体のメールは、認証の情報を含むので `email:beforeSend` と `email:afterSend` を通らない。
 
----
+配信役が無いと、マジックリンクは `Email is not configured` になり、招待はリンクを手で渡すことになり、プラグインの `ctx.email` は `undefined` になる。
 
-## Cloudflare Email Service のセットアップ
+**開発で動いても、本番の確認にはならない。** `astro dev` では、ほかに配信役が無ければ、メールは送られずにターミナルに出る（`GET /_emdash/api/dev/emails` でも見られる）。この仕組みは本番には無い。
 
-EmDash 側の設定に入る前に、Cloudflare 側でメール送信を有効化する。
+## 配信役の選び方
 
-### 1. 送信ドメインをオンボードする
-
-Cloudflare ダッシュボードの **Email** → **Email Sending** から、送信元にしたいドメイン（またはアドレス）を検証する。未検証の送信元からのメールは Email Sending 側で拒否される。CLI からも有効化できる。
-
-```bash
-pnpm exec wrangler email sending enable <domain>
-```
-
-DNS レコードの反映には数分かかる（目安 5〜15 分）。
-
-### 2. `send_email` バインディングを追加する
-
-```jsonc title="wrangler.jsonc"
-{
-	"send_email": [{ "name": "EMAIL" }]
-}
-```
-
-Worker コード側からは `env.EMAIL.send({ to, from, subject, html, text })` で送信する（EmDash 経由で使う場合はこの呼び出しを後述の `cloudflareEmail()` プラグインが代行するため、自前で書く必要はない）。
-
-> [!important] Public Beta・Workers Paid・上限
-> Cloudflare Email Sending（送信側）は 2026-04-16 から public beta（2026-07-13 時点で GA 未達）。**Workers Paid プラン必須**。ただし認証済み宛先（同一アカウントで検証済みのドメイン・アドレス）への送信は全プランで無料。1 通あたりの上限は 5 MiB。
-
----
-
-## EmDash 公式メール機構 ─ capability 3 分類
-
-`skills/creating-plugins/SKILL.md`（191〜210 行付近）と `docs/src/content/docs/plugins/creating-plugins/capabilities.mdx` が定義する、メール関連の 3 つの capability。
-
-| capability | 役割 | 対応するフック |
+| | `cloudflareEmail()` | 内蔵の SMTP |
 |---|---|---|
-| `email:send` | **消費側** ─ メールを送りたいプラグイン（例: Forms プラグイン） | ─（`ctx.email.send()` を呼ぶだけ） |
-| `hooks.email-transport:register` | **配信側** ─ 実際に送信するプロバイダを実装するプラグイン | `email:deliver`（exclusive ─ 有効化できる transport は常に 1 個だけ） |
-| `hooks.email-events:register` | **観察・変換側** ─ ミドルウェア的にメールを見る/変えるプラグイン | `email:beforeSend` / `email:afterSend` |
+| 向いている | Cloudflare で動かし、送信元のドメインも Cloudflare にある | Node で動かす、または契約済みの SMTP を使う |
+| 要るもの | 送信ドメインの登録、`EMAIL` バインディング、プラグインの登録 | SMTP のホスト・ユーザー・パスワード。Cloudflare では `nodejs_compat` |
+| 費用 | 下の「料金と上限」 | SMTP の契約による |
 
-`email:send` を宣言していても、`ctx.email` は「capability 宣言」**かつ**「`email:deliver` を実装した transport プラグインが有効化・選択されている」ときにのみ存在する。どちらか片方が欠けていると `ctx.email` は `undefined` のまま。
+設定ファイルに書いたプラグインは、最初のデプロイから有効になる。配信役のプラグインが 1 つなら自動で選ばれる。複数あるときと、プラグインを入れたまま SMTP を使うときだけ、**Settings → Email** で選ぶ。確認は、同じ画面の **Send Test Email**。
 
----
+## `cloudflareEmail()`
 
-## 公式ファーストパーティ transport: `cloudflareEmail()`
+1. 送信ドメインを登録する。Cloudflare ダッシュボードの **Compute → Email Service → Email Sending**、または `pnpm exec wrangler email sending enable <ドメイン>`。DNS を変える操作なので、対象のドメインを示して承認を得る。反映は通常 5〜15 分、長いと 24 時間
+2. バインディングを足す。`cloudflare.config.ts` の `worker.env` に `EMAIL: bindings.sendEmail(),`。アダプター 14 は `wrangler.jsonc` に `"send_email": [{ "name": "EMAIL" }]`
+3. プラグインを登録してデプロイし、**Settings → Email** からテスト送信する
 
-> [!important] 自作する前に確認 ─ 公式プラグインが既に存在する
-> `@emdash-cms/cloudflare` パッケージ（D1 / R2 アダプタと同じパッケージ）に、Cloudflare Email Service へ繋ぐ **ファーストパーティの transport プラグインが同梱されている**。`packages/cloudflare/src/plugins/cloudflare-email.ts` として実装され、`@emdash-cms/cloudflare/plugins` からエクスポートされる公開 API（`package.json` の `exports` で確認済み）。ゼロから自作する前に、まずこちらの導入を検討する。
+```js title="astro.config.mjs"
+import { cloudflareEmail } from "@emdash-cms/cloudflare/plugins";
 
-### 導入（4 ステップ）
+emdash({
+	plugins: [
+		cloudflareEmail({
+			from: { email: "cms@mails.example.com", name: "My Site" }, // 登録済みのドメイン
+			replyTo: "hello@example.com", // 任意。メッセージ側の replyTo が優先
+			// binding: "EMAIL",          // 任意。既定は "EMAIL"
+		}),
+	],
+});
+```
 
-前段の Cloudflare Email Service セットアップ（ドメインオンボード + `send_email` バインディング）が済んでいる前提。
+EmDash のメールは、宛先 1 件・cc・replyTo・テキスト・HTML だけを持つ。BCC と添付は使えない。
 
-1. **プラグインを登録する**
+### 料金と上限
 
-   ```js title="astro.config.mjs"
-   import { d1, r2 } from "@emdash-cms/cloudflare";
-   import { cloudflareEmail } from "@emdash-cms/cloudflare/plugins";
+Email Sending は public beta で、GA の告知は見つからない（2026-12-24 時点）。値は変わるので、見積もりの前に [Pricing](https://developers.cloudflare.com/email-service/platform/pricing/) と [Limits](https://developers.cloudflare.com/email-service/platform/limits/) を見る。
 
-   emdash({
-   	database: d1({ binding: "DB" }),
-   	storage: r2({ binding: "MEDIA" }),
-   	plugins: [
-   		cloudflareEmail({
-   			from: { email: "cms@mails.example.com", name: "My Site CMS" },
-   			replyTo: "hello@example.com", // 任意
-   			binding: "EMAIL", // 任意。既定 "EMAIL"
-   		}),
-   	],
-   });
-   ```
+- Workers Free: 検証済みの宛先にだけ送れる。**問い合わせの自動返信のように、任意の相手に送るなら Workers Paid が要る**
+- Workers Paid: 月 3,000 通まで込み、超過は 1,000 通ごとに 0.35 ドル。検証済みの宛先への送信は、どのプランでも無料
+- 1 通は添付込みで 25 MiB、宛先は to・cc・bcc の合計で 50 件まで。新しいアカウントは、1 日の上限が低く始まる
 
-2. **デプロイする**（Cloudflare Workers へのデプロイ手順自体は `deploy-astro-cloudflare` スキルに委譲）
+## 内蔵の SMTP
 
-3. **Admin → Extensions でプラグインを有効化する**
+どちらかで設定する。パスワードの入力はユーザーが行う。エージェントは値を聞かず、表示もしない。
 
-4. **Settings → Email で provider として選択する** ─ 有効化しただけでは自動選択されない。明示的な選択が必須。
+- **管理画面**: **Settings → Email** で SMTP を選び、入力して保存する。パスワードの保存に `EMDASH_ENCRYPTION_KEY` が要る。環境変数より優先される
+- **環境変数**: `EMAIL_SMTP_HOST`・`EMAIL_SMTP_USER`・`EMAIL_SMTP_PASS` が必須。`EMAIL_SMTP_PORT` の既定は 587。`EMAIL_SMTP_USER` がメールアドレスでないなら、`EMAIL_SMTP_FROM_EMAIL` か `EMAIL_SMTP_FROM` も要る。Cloudflare での登録は `cloudflare-deploy.md` の「秘密の扱い」と同じ手順。Node は `.env` を自動で読まないので、`node --env-file=.env` で起動する
 
-### オプション
+TLS が必須で、ポート 25 は使えない。
 
-| オプション | 型 | 既定値 | 説明 |
-|---|---|---|---|
-| `from` | `string \| { email, name? }` | ─（必須） | Email Sending にオンボード済みドメインの送信元アドレス |
-| `replyTo` | `string` | ─ | Reply-To アドレス（`from` を no-reply 系サブドメインにする場合に便利） |
-| `binding` | `string` | `"EMAIL"` | `wrangler.jsonc` の `send_email` バインディング名 |
+## 自作の配信プラグイン
 
-BCC・添付ファイルは EmDash の `EmailMessage` の型に含まれていないため非対応。
+SMTP で送れないサービスの HTTP API を使うときだけ作る。Node 向けには、コミュニティ製の [`emdash-smtp`](https://github.com/masonjames/emdash-smtp) が Resend・SendGrid などに対応している（公式ガイドが案内。このスキルでは動作を確かめていない）。
 
-### 代替: 自作トランスポートプラグイン（他プロバイダ・カスタム挙動が要る場合）
-
-Cloudflare Email Service 以外のプロバイダ（Resend・SMTP 等）に繋ぎたい場合や、送信ロジックを独自にカスタムしたい場合は、`hooks.email-transport:register` capability + `email:deliver` exclusive hook を自分で実装した native プラグインを書く。Cloudflare Email Service だけで足りるなら、上記の `cloudflareEmail()` を使えばこの節は不要。
-
-`cloudflareEmail()` 自体が native プラグインとして実装されているので、その実装を雛形として読むとよい。id/version が descriptor 側と `definePlugin` 側で一致している実例、および capability 宣言の実例にもなっている。
-
-```typescript
-// packages/cloudflare/src/plugins/cloudflare-email.ts（要約・実装の骨格）
-import type { PluginContext, PluginDescriptor, ResolvedPlugin } from "emdash";
+```ts
 import { definePlugin } from "emdash";
+import type { PluginDescriptor } from "emdash";
 import type { EmailDeliverEvent } from "emdash/plugin";
 
-export interface CloudflareEmailConfig {
-	binding?: string; // 既定 "EMAIL"
-	from: string | { email: string; name?: string };
-	replyTo?: string;
-}
-
-// フックはリクエストコンテキスト無しで実行されるため、
-// Astro.locals.runtime ではなく cloudflare:workers の env から
-// バインディングを取得する（astro dev でも Cloudflare アダプタ経由で動く）
-async function loadWorkerEnv() {
-	const mod = await import("cloudflare:workers");
-	return mod.env as Record<string, unknown>;
-}
-
-export function createPlugin(config: CloudflareEmailConfig): ResolvedPlugin {
+export function createPlugin() {
 	return definePlugin({
-		id: "cloudflare-email",
+		id: "my-email",
 		version: "1.0.0",
-		capabilities: ["hooks.email-transport:register"],
+		capabilities: ["hooks.email-transport:register"], // ctx.http を使うなら network:request と allowedHosts も
 		hooks: {
 			"email:deliver": {
 				exclusive: true,
-				handler: async (event: EmailDeliverEvent, ctx: PluginContext) => {
-					const env = await loadWorkerEnv();
-					const binding = env[config.binding ?? "EMAIL"] as {
-						send: (msg: unknown) => Promise<{ messageId?: string }>;
-					};
-					const result = await binding.send({
-						from: typeof config.from === "string" ? { email: config.from } : config.from,
-						to: event.message.to,
-						subject: event.message.subject,
-						text: event.message.text,
-						...(event.message.html ? { html: event.message.html } : {}),
-						...(config.replyTo ? { replyTo: config.replyTo } : {}),
-					});
-					ctx.log.info("email delivered via Cloudflare Email Sending", {
-						messageId: result?.messageId,
-					});
+				timeout: 30_000, // 既定の 5 秒では、外部への接続に足りないことがある
+				handler: async ({ message }: EmailDeliverEvent) => {
+					// message: { to, cc?, replyTo?, subject, text, html? }
+					// 失敗は throw する。握りつぶすと、送れたことになる
 				},
 			},
 		},
 	});
 }
 
-export function cloudflareEmail(config: CloudflareEmailConfig): PluginDescriptor<CloudflareEmailConfig> {
+export function myEmail(): PluginDescriptor {
 	return {
-		id: "cloudflare-email",
+		id: "my-email",
 		version: "1.0.0",
-		entrypoint: "@emdash-cms/cloudflare/plugins/cloudflare-email",
+		entrypoint: "@my-org/my-email", // このモジュールを解決できる名前
 		format: "native",
-		options: config,
+		options: {},
 		capabilities: ["hooks.email-transport:register"],
 	};
 }
 ```
 
-自作する場合の要点はこの実装から読み取れる ─ `email:deliver` フックは `exclusive: true` にする、`send_email` バインディングは `cloudflare:workers` の `env` から動的 import で取得する（フックはリクエストスコープを持たないため `Astro.locals.runtime` は使えない）、送信失敗時はエラーを投げて呼び出し側（Forms プラグイン等）の catch に委ねる。SMTP・Resend 等の別サービスに繋ぐ transport を書く場合も、この `email:deliver` exclusive hook を実装する構造は同じ。
+Worker のバインディングの読み方とエラーの扱いは、公式の実装 `packages/cloudflare/src/plugins/cloudflare-email.ts` を見る。
 
----
-
-## 参考掲載: サードパーティ `emdash-plugin-cloudflare-email`
-
-> [!warning] 動作未検証・導入前に capability エラーを確認すること
-> `emdash-plugin-cloudflare-email@0.1.0`（Velvee 社、https://github.com/velvee-ai/emdash-plugin-cloudflare-email）というサードパーティプラグインも存在する。peer dependency が `emdash >= 0.5.0` と古く、binding 名は `EMAIL` 固定（設定不可）、`plugins: [cloudflareEmail()]` に登録する native 形式という設計は上記の公式プラグインと似ているが、**3 ヶ月以上更新が無く、現行 0.29 系での capability 体系（本リファレンスの 3 分類）との整合が未確認**。
->
-> **公式ファーストパーティ `cloudflareEmail()` の登場で、このプラグインの存在意義はほぼ無くなっている。** 同等の機能を公式パッケージが提供するため、新規導入では検討する理由が無い。既存プロジェクトで既にこれを使っている場合のみ、移行前提で挙動を把握する目的で参照し、導入・継続利用する場合は capability 宣言のエラーが出ないか実機で確認すること。
-
----
-
-## Forms プラグイン（公式・`@emdash-cms/plugin-forms`）
-
-### 導入
-
-native 形式。peer dependency: `astro >=6.0.0-beta.0`・`emdash >=0.11.0`・`react ^18||^19`・`@phosphor-icons/react`・`@cloudflare/kumo`（2026-07-13 に `pnpm view @emdash-cms/plugin-forms peerDependencies` で実測）。
+## Forms プラグイン
 
 ```bash
-pnpm add @emdash-cms/plugin-forms @cloudflare/kumo @phosphor-icons/react react react-dom
+pnpm add @emdash-cms/plugin-forms @cloudflare/kumo@2.19.0 @phosphor-icons/react @lingui/react@^5.9.4 react react-dom
 ```
 
-`react` / `react-dom` は既にプロジェクトにあれば省略可。`@cloudflare/kumo`・`@phosphor-icons/react` は管理 UI が使う peer 依存で、明示インストールが必要。
+`@cloudflare/kumo` は完全一致、`@lingui/react` は 5 系が要る。版を付けないと、合わない最新版が入る。上の値は 0.2.17 のもので、別の版では `pnpm view @emdash-cms/plugin-forms peerDependencies` に合わせる。
 
 ```js title="astro.config.mjs"
 import { formsPlugin } from "@emdash-cms/plugin-forms";
 
-emdash({
-	plugins: [
-		formsPlugin({
-			defaultSpamProtection: "turnstile", // "none" | "honeypot" | "turnstile"
-		}),
-	],
-});
+emdash({ plugins: [formsPlugin()] });
 ```
 
-capabilities: `email:send` / `media:write` / `network:request`（Turnstile 検証・添付ファイル保存・Webhook 送信のため）。
+`formsPlugin()` の `defaultSpamProtection` は、型にはあるが実装で使われていない。スパム対策はフォームごとに選ぶ。
 
-送信データはストレージコレクション `forms` / `submissions` に保存され、`submissions/list` ルートで一覧できる。CSV 等へのエクスポート機能も実装に含まれる（`packages/plugins/forms` で確認。エクスポートの具体的な操作手順は未検証 ─ 使う際は管理画面の submissions 一覧まわりを実際に確認する）。
+### フォームの設定
 
-### スパム対策 3 種
+| 項目 | 内容 |
+|---|---|
+| `spamProtection` | `honeypot`（既定。隠しフィールド） / `turnstile` / `none` |
+| `notifyEmails` | 送信のたびに知らせる宛先。返信先は、送信者のアドレスになる |
+| `digestEnabled` / `digestHour` | 1 日 1 回のまとめに替える。`digestHour` は **UTC**（日本時間の 9 時なら `0`）。既定は 9 |
+| `autoresponder` | 送信者への自動返信（件名と本文）。フォームにメールの項目が要る |
+| `confirmationMessage` / `redirectUrl` | 送信後の文面か、移動先 |
+| `webhookUrl` | 送信のたびに POST する URL |
+| `retentionDays` | 送信データを残す日数。`0` は無期限 |
 
-フォームごとに `settings.spamProtection` で選ぶ。既定値は `formsPlugin()` の `defaultSpamProtection` オプション。
+- まとめのメールと、期限切れのデータの削除は cron で動く。Cloudflare では Cron Trigger と `scheduled` ハンドラが要る（`cloudflare-deploy.md`）
+- 送信データは管理画面の **Submissions** で見る。CSV と JSON の書き出しも同じ画面。個人情報が入るので、書き出したファイルをリポジトリに置かない
 
-- `"none"` ─ 対策なし
-- `"honeypot"` ─ 隠しフィールド方式（設定不要）
-- `"turnstile"` ─ Cloudflare Turnstile。まず Cloudflare Dashboard の **Turnstile** でウィジェットを作成し（対象ドメインを指定）、発行される **Site Key** / **Secret Key** を取得する。次に EmDash admin の Forms 設定画面で **Turnstile Site Key** と **Turnstile Secret Key**（`type: "secret"`、暗号化保存）に入力する。フロントエンドの検証ウィジェット表示は別途 `settings/turnstile-status` ルートでキー設定状況を確認できる
+### Turnstile
 
-### 通知メール（フォーム設定 `FormSettings`）
+1. Cloudflare ダッシュボードの **Turnstile** でウィジェットを作り、サイトのドメインを登録する
+2. Forms プラグインの設定画面に、Site Key と Secret Key をユーザーが入力する。Secret Key の保存には `EMDASH_ENCRYPTION_KEY` が要る
+3. フォームの `spamProtection` を `turnstile` にする。ウィジェットは自動で表示される
 
-| フィールド | 型 | 説明 |
-|---|---|---|
-| `notifyEmails` | `string[]` | 送信ごとに通知するメールアドレスの一覧 |
-| `digestEnabled` | `boolean` | `true` で個別通知の代わりに日次ダイジェストにする |
-| `digestHour` | `number`（0〜23） | ダイジェスト送信時刻（サイトのタイムゾーン基準） |
-| `autoresponder` | `{ subject, body }` | 送信者本人への自動返信メール |
-| `webhookUrl` | `string` | 送信のたびに POST する Webhook URL |
-| `retentionDays` | `number` | 送信データの保持日数（`0` で無期限） |
+Secret Key が無いまま `turnstile` にすると、送信は `Turnstile is not configured`（500）で失敗する。
 
-> [!important] transport 未設定だと通知は無言でスキップされる
-> 実装（`packages/plugins/forms/src/handlers/submit.ts`）を確認したところ、通知送信の条件は次のとおり。
->
-> ```typescript
-> if (settings.notifyEmails.length > 0 && !settings.digestEnabled && ctx.email) {
->   // 送信処理
-> }
-> ```
->
-> `ctx.email` が `undefined`（＝ transport 未設定）のときはこの条件が単に成立せず、**エラーもログも出ないまま通知だけが送られない**。オートレスポンダーも同様に `if (settings.autoresponder && ctx.email)` でガードされている。フォームを作る前に、まず transport（前段の `cloudflareEmail()` 等）を有効化・選択しておくこと。
+### ページに置く
 
-日次ダイジェストと週次クリーンアップは `plugin:activate` フックで `ctx.cron.schedule("cleanup", { schedule: "@weekly" })` を登録し、`cron` フックの `event.name` が `"cleanup"` または `"digest:<formId>"` かで処理を分岐する仕組み。
+- 本文の中: エディターで **Form** ブロックを入れ、フォームを選ぶ
+- 本文の外: `import { Form } from "@emdash-cms/plugin-forms/ui"` を使い、`<Form id="contact-form" />`（ID か slug）を置く
+- 見た目: `@emdash-cms/plugin-forms/styles` を自分で import する。自動では入らない
 
-### Portable Text への埋め込み
+## 問い合わせフォームを作る手順
 
-Forms プラグインは `admin.portableTextBlocks` でブロック型 `emdash-form` を提供する。管理画面の本文エディタから「Form」ブロックを挿入し、`formId` フィールド（`forms/list` ルートから選択肢を取得する `select` 型）でフォームを選ぶと、本文中に埋め込まれる。
+1. 配信役を決める。自動返信を使うなら、任意の相手に送れる構成（Workers Paid か SMTP）にする
+2. 配信役を用意する。`cloudflareEmail()` は上の手順 1〜2（`cloudflare.config.ts` では `EMAIL: bindings.sendEmail()`）、SMTP は上の設定
+3. `astro.config.mjs` に `formsPlugin()` を登録する。`cloudflareEmail()` を使うなら、同じ `plugins` に並べる
+4. `pnpm build` を通し、`/deploy-astro-cloudflare` でデプロイする
+5. **Settings → Email** で配信役を確かめ、**Send Test Email** で届くことを見る
+6. 管理画面の **Forms** でフォームを作り、`notifyEmails`・自動返信・スパム対策を設定する
+7. フォームをページに置く
+8. 公開したページから 1 件送り、**Submissions** に入ったこと、通知と自動返信が届いたことを確かめる
 
----
+## 届かないとき
 
-## 問い合わせフォーム構築のエンドツーエンド手順
+| 症状 | 原因と対処 |
+|---|---|
+| フォームは送信できるが、通知も自動返信も来ない。エラーもログも無い | 配信役が無い。`ctx.email` が無いと、即時の通知と自動返信は**無言で飛ばされる**。**Settings → Email** を見る |
+| ログに `Digest: email not configured` | 同じ原因。まとめのメールだけは警告が出る |
+| ログに `Failed to send notification email` | 配信役はあるが、送信で失敗した。テスト送信のエラーを見る |
+| `send_email binding "EMAIL" not found` | バインディングが無いか、名前が `binding` と違う |
+| 自分には届くが、ほかの相手に届かない | Workers Free では、検証済みの宛先にしか送れない |
+| `Invalid sender address for SMTP delivery` | `EMAIL_SMTP_USER` がメールアドレスでない。送信元の変数を足す |
+| 開発では動いたのに、本番で動かない | 開発のターミナル出力が、配信役の無いことを隠していた |
+| 迷惑メールに入る | 送信ドメインの SPF・DKIM・DMARC を設定する |
 
-1. Cloudflare ダッシュボードで送信ドメインを Email Sending にオンボードする（または `pnpm exec wrangler email sending enable <domain>`）
-2. `wrangler.jsonc` に `send_email` バインディングを追加する
-3. `astro.config.mjs` に `cloudflareEmail()`（transport）と `formsPlugin()`（フォーム本体）を両方 `plugins: []` に登録する
-4. デプロイする
-5. Admin → Extensions で両プラグインを有効化する
-6. Settings → Email で `cloudflareEmail` を provider として選択する
-7. Admin でフォームを作成し、`notifyEmails` に問い合わせ受付用アドレスを設定する。必要なら `autoresponder`（自動返信）・`spamProtection: "turnstile"`（Turnstile キー設定込み）も設定する
-8. 本文（Portable Text）にフォームブロックを埋め込む
-9. 実際にフォームを送信してテストする ─ 通知メールが届くか、Turnstile 設定時は検証が機能するか、`submissions/list` ルートで送信データが保存されているかを確認する
-10. 届かない場合はまず「Settings → Email で provider が選択されているか」（ステップ 6 の抜け漏れが最頻出の原因）を疑う
+## 参照
 
-> [!note] 送信テストはデプロイ後に行う
-> `send_email` binding は Cloudflare 実行環境に依存するため、ローカルの `pnpm exec emdash dev` では使えない。メール送信の疎通確認（ステップ 9）は、プレビューまたは本番へデプロイしてから行う。
-
----
-
-## 参照ドキュメント
-
-- Cloudflare Email 設定手順（EmDash 公式）: `docs/src/content/docs/deployment/cloudflare.mdx`（「Email」節）
-- capability 3 分類の正本: `skills/creating-plugins/SKILL.md`（191〜210 行付近）・`docs/src/content/docs/plugins/creating-plugins/capabilities.mdx`
-- hooks 全量（`email:*` 含む）: `docs/src/content/docs/reference/hooks.mdx`
-- Cloudflare Email Service 公式ドキュメント: https://developers.cloudflare.com/email-service/
-- Cloudflare Email Sending（旧 Email Routing send-email-workers）: https://developers.cloudflare.com/email-routing/email-workers/send-email-workers/
-- `@emdash-cms/cloudflare` ソース: `packages/cloudflare/src/plugins/cloudflare-email.ts`
-- `@emdash-cms/plugin-forms` ソース: `packages/plugins/forms/src/`（`index.ts` / `types.ts` / `handlers/submit.ts` / `handlers/cron.ts`）
-- サードパーティ参考: https://github.com/velvee-ai/emdash-plugin-cloudflare-email
-- プラグイン開発全般（capabilities・hooks 全量・sandboxed/native の使い分け）: `plugin-development.md`
+- 公式ガイド: `docs/src/content/docs/guides/email.mdx`、`docs/src/content/docs/deployment/cloudflare.mdx`（Email の節）
+- Forms の実装: `packages/plugins/forms/src/`（`types.ts`・`handlers/submit.ts`・`handlers/cron.ts`）
+- capability とフック: `plugin-development.md`

@@ -1,112 +1,29 @@
-# EmDash プラグイン開発 リファレンス
+# EmDash プラグイン開発
 
-> [!note] 基準
-> 本リファレンスは emdash 0.29.0（2026-07-10 リリース）/ 2026-07-13 検証を基準とする。作業開始前に `pnpm view emdash version` と公式ドキュメント（`docs/src/content/docs/plugins/` 配下）で現行仕様を確認する。特にプラグインのファイル構成・登録記法は資料間で揺れが出やすい箇所なので、`your-first-plugin.mdx` / `your-first-native-plugin.mdx` の現行チュートリアルを正とする。大きな乖離があれば公式 docs を優先する。
+基準: emdash 1.8.0 / @emdash-cms/plugin-cli 0.13.9（2026-12-24 確認）。ここには、形式の選び方・構成・落とし穴だけを書く。API の細部は、プロジェクト内か `emdash-cms/skills` の `creating-plugins` スキルと、公式 docs の [plugins/](https://docs.emdashcms.com/plugins/overview/) を読む。
 
-## 概要
+## 形式の選び方
 
-EmDash のプラグインには 2 つの形式がある ─ **sandboxed**（既定・マーケットプレイス配布用）と **native**（trusted・エスケープハッチ）。両者は実行環境・登録先の配列・できることが異なり、混同すると容量オーバーやビルド失敗の原因になる。
+迷ったら sandboxed から始める。
 
-| 項目 | sandboxed（標準形式） | native |
+| 項目 | sandboxed（既定） | native |
 |---|---|---|
-| 実行環境 | Worker isolate（Dynamic Worker Loader）で隔離実行 | サイトと同一プロセス（in-process） |
-| 登録先 | `sandboxed: []`（`plugins: []` でも動く） | `plugins: []` のみ |
-| インストール | マーケットプレイスから 1 クリック | npm install + `astro.config` 手動編集 |
-| リソース制限 | あり（CPU / サブリクエスト / 壁時間 / メモリ） | なし |
-| capabilities | 実行時に強制（enforced） | 宣言はドキュメント目的のみ、実際は無制限アクセス |
-| React 管理 UI・Portable Text コンポーネント・page fragments | 不可 | 可 |
-| Cloudflare 以外のプラットフォーム要件 | sandbox runner が必要（無ければ起動時にスキップ） | プラットフォーム非依存 |
+| 実行環境 | 隔離して動く。Cloudflare は Dynamic Workers、Node は `workerd` の子プロセス | サイトと同じプロセス |
+| 登録先 | `sandboxed: []`。`plugins: []` でも動くが、隔離も制限も無くなる | `plugins: []` だけ |
+| 導入 | plugin registry から管理画面で入れる。または npm + 設定ファイル | npm + 設定ファイル + 再デプロイ |
+| 1 回の呼び出しの制限 | Cloudflare は CPU 50ms・サブリクエスト 30・30 秒。Node は 30 秒だけ | なし |
+| capability | 隔離の境界で強制される | `ctx` の API とフックの登録は制限される。ただし `fetch()` や `process.env` を直接使えるので、安全の境界ではない |
+| 管理画面 | Block Kit（JSON）と `settingsSchema` | React も使える |
 
-判断基準（公式ドキュメント `choosing-a-format.mdx` より）: **迷ったら sandboxed から始める**。次のいずれかが必要なときだけ native を選ぶ。
+native を選ぶのは、次のどれかが要るときだけ。
 
-1. カスタム React 管理画面（フル React ─ 独自 hooks・サードパーティコンポーネント・複雑な state）が要る
-2. Portable Text 用の Astro コンポーネント（`componentsEntry`）を提供する必要がある ─ sandboxed はビルド時コンポーネント読み込みのため非対応
-3. ページへの生スクリプト・生 HTML 注入（`page:fragments` フック）が必要 ─ sandboxed は `page:metadata`（メタタグ・JSON-LD のみ）までしか提供できない
+1. React の管理画面やウィジェット
+2. Portable Text の独自ブロックと、その描画コンポーネント
+3. 公開ページへの HTML・スクリプト・スタイルシートの挿入（`page:fragments`）。meta・許可された `link`・JSON-LD だけなら、sandboxed の `page:metadata` で足りる
 
-sandboxed から native への移行は可能だが、逆（native → sandboxed）は難しいとされる。
+## 最小コード例
 
----
-
-## CLI の混同注意（先に押さえる）
-
-プラグイン開発では名前の似た 2 つの CLI が登場する。混同するとコマンドが見つからずハマる。
-
-| バイナリ | パッケージ | 用途 |
-|---|---|---|
-| `emdash plugin`（サイト CLI のサブコマンド） | `emdash` 本体 | マーケットプレイス配布のための操作（`init` / `bundle` / `validate` / `publish` / `login` / `logout`） |
-| `emdash-plugin`（別バイナリ） | `@emdash-cms/plugin-cli` | プラグイン開発のローカルビルド・検証ツールチェーン（`init` / `build` / `dev` / `bundle` / `validate` / `publish` / `login` / `logout` / `whoami` / `switch` / `search` / `info`） |
-
-本リファレンスで扱うプラグイン開発は主に後者（`emdash-plugin` バイナリ、`@emdash-cms/plugin-cli`）。
-
-```bash
-pnpm dlx @emdash-cms/plugin-cli init my-plugin   # 雛形一式を生成
-```
-
-`init` は `emdash-plugin.jsonc`・`src/plugin.ts`・`package.json`・`tsconfig.json`・テスト・README・`.gitignore` を生成する。スラッグだけが必須入力で、残りのフィールド（publisher・author・security contact）には `TODO:` コメントが入る。
-
----
-
-## sandboxed プラグイン
-
-### ファイル構成
-
-```
-my-plugin/
-├── emdash-plugin.jsonc   # 識別情報 + trust contract + プロフィール（コードなし）
-├── src/
-│   └── plugin.ts         # フック・ルート ─ サンドボックスランタイムで実行される
-├── package.json
-└── tsconfig.json
-```
-
-`emdash-plugin build` がこの 2 つを読んで `dist/`（`plugin.mjs` ＝ ランタイム本体・`manifest.json` ＝ マニフェスト・`index.mjs` ＝ サイトが import する descriptor）を生成する。
-
-> [!important] `src/index.ts` + `src/sandbox-entry.ts` という構成は古い／別文書由来
-> 資料によっては sandboxed プラグインを「`src/index.ts`（descriptor）+ `src/sandbox-entry.ts`（`definePlugin({ hooks, routes })`）」の 2 ファイル構成で説明しているものがあるが、現行の公式チュートリアル（`your-first-plugin.mdx`）が示す構成は **`src/plugin.ts` 1 ファイルに `satisfies SandboxedPlugin` で default export する形**。本リファレンスはこちらを正とする。`emdash/plugin` は型のみを提供し、sandboxed プラグインはランタイムで `emdash` 本体に依存しない。
-
-### `emdash-plugin.jsonc` 全フィールド
-
-必須フィールド:
-
-| フィールド | 型 | 説明 |
-|---|---|---|
-| `slug` | string | URL セーフな ID（`/^[a-z][a-z0-9_-]*$/`、最大 64 文字）。npm パッケージ名ではない。プラグインルート URL（`/_emdash/api/plugins/<slug>/...`）の 1 セグメントおよびストレージインデックスの SQL 識別子の一部になるため、`@` ・`/`・先頭数字・大文字は不可 |
-| `publisher` | string | Atmosphere アカウントの DID またはハンドル（例: `did:plc:abc123def456`） |
-| `license` | string | SPDX 表現（`"MIT"` 等） |
-| `author` または `authors` | object \| array | 単数 `{ name, url?, email? }` または配列（最大 32 件）。両方の同時指定はエラー |
-| `security` または `securityContacts` | object \| array | 各連絡先は `email` または `url` が必須。配列は最大 8 件。両方の同時指定はエラー |
-
-任意フィールド（プロフィール）:
-
-| フィールド | 型 | 説明 |
-|---|---|---|
-| `version` | string | 省略推奨。ビルドが `package.json` から読むため、バージョンの正本を一本化できる |
-| `name` | string | 表示名（既定は `slug`） |
-| `description` | string | 目安 140 文字程度。長い値は一覧表示で切り詰められることがある |
-| `keywords` | array | 最大 5 項目 |
-| `repo` | string | ソースリポジトリの `https://` URL |
-
-trust contract（すべて任意・既定は空）:
-
-| フィールド | 型 | 説明 |
-|---|---|---|
-| `capabilities` | array | 付与する権限。後述の全 12 種から選ぶ |
-| `allowedHosts` | array | `network:request` 使用時のホスト許可リスト。`*.cdn.example.com` のようなサブドメインワイルドカードも可 |
-| `storage` | object | ストレージコレクションとインデックスの宣言（必須。宣言していないコレクションへのアクセスは実行時エラー） |
-
-管理画面（任意）:
-
-```jsonc
-"admin": {
-  "pages": [{ "path": "/gallery", "label": "Gallery", "icon": "image" }],
-  "widgets": [{ "id": "recent-uploads", "title": "Recent uploads", "size": "half" }]
-}
-```
-
-> [!note] trust contract の変更にはバージョンアップが要る
-> `capabilities` / `allowedHosts` / `storage` を変更するには必ずバージョンを上げる。インストール済みサイトは旧 trust contract に同意した状態のため。
-
-### 最小コード例
+sandboxed は、`emdash-plugin.jsonc`（識別情報と権限）と `src/plugin.ts`（フックとルート）の 2 つで書く。
 
 ```jsonc title="emdash-plugin.jsonc"
 {
@@ -116,28 +33,27 @@ trust contract（すべて任意・既定は空）:
 	"license": "MIT",
 	"author": { "name": "Jane Doe", "url": "https://example.com" },
 	"security": { "email": "security@example.com" },
-	"capabilities": [],
+	"capabilities": ["content:read"],
 	"allowedHosts": [],
-	"storage": { "events": { "indexes": ["timestamp"] } }
+	"storage": { "events": { "indexes": ["savedAt"] } }
 }
 ```
 
 ```typescript title="src/plugin.ts"
 import type { SandboxedPlugin } from "emdash/plugin";
 
-export default {
+const plugin: SandboxedPlugin = {
 	hooks: {
 		"content:afterSave": {
 			handler: async (event, ctx) => {
-				ctx.log.info("Content saved", {
+				const savedAt = new Date().toISOString();
+				const contentId = String(event.content.id);
+				await ctx.storage.events.put(`${savedAt}:${contentId}`, {
+					savedAt,
 					collection: event.collection,
-					id: event.content.id,
+					contentId,
 				});
-				await ctx.storage.events.put(`save-${Date.now()}`, {
-					timestamp: new Date().toISOString(),
-					collection: event.collection,
-					contentId: event.content.id,
-				});
+				ctx.log.info("Content save recorded", { collection: event.collection, contentId });
 			},
 		},
 	},
@@ -145,81 +61,27 @@ export default {
 		recent: {
 			handler: async (_routeCtx, ctx) => {
 				const result = await ctx.storage.events.query({ limit: 10 });
-				return { events: result.items };
+				return { events: result.items }; // items は { id, data }
 			},
 		},
 	},
-} satisfies SandboxedPlugin;
+};
+
+export default plugin;
 ```
 
-`satisfies SandboxedPlugin` によりフック名から `event` の型が推論され、ルートハンドラは `(routeCtx, ctx)` の 2 引数を取る（`routeCtx` は `{ input, request, requestMeta? }`）。ルートは `/_emdash/api/plugins/<slug>/<route-name>` で到達可能。`ctx.kv`（プラグインごとの KV ストア）は capability 不要で常に使える。
+- ルートは `/_emdash/api/plugins/<slug>/<ルート名>` で呼べる。既定は認証必須で、公開するときだけ `public: true` を付ける
+- `capabilities`・`allowedHosts`・`storage` を変えたら、必ず版を上げる。入れたサイトは、前の権限に同意した状態だから
 
-### astro.config への登録
-
-```typescript title="astro.config.mjs"
-import { defineConfig } from "astro/config";
-import emdash from "emdash/astro";
-import { sandbox } from "@emdash-cms/cloudflare";
-import hello from "@my-org/plugin-hello";
-
-export default defineConfig({
-	integrations: [
-		emdash({
-			sandboxed: [hello],
-			sandboxRunner: sandbox(),
-		}),
-	],
-});
-```
-
-> [!important] `sandboxRunner` は `sandbox()` 関数呼び出しが現行の正しい記法
-> `@emdash-cms/cloudflare` パッケージのソース（`packages/cloudflare/src/index.ts`）を確認したところ、`sandbox()` は `"@emdash-cms/cloudflare/sandbox"` という文字列を返すだけの関数。つまり `sandboxRunner` オプション自体は文字列（モジュールパス）を受け取るが、**現行の公式チュートリアルは一貫して `sandboxRunner: sandbox()` という関数呼び出し記法**を使っている。一部の古いリファレンス文書に `sandboxRunner: "@emdash-cms/sandbox-cloudflare"`（別パッケージ名の文字列直書き）という例が残っているが、これは現行のパッケージ構成と一致しない古い記法とみられる。文字列を直書きせず `sandbox()` を使うこと。
-
-`sandboxRunner` が未設定、または設定したランナーが現在のプラットフォームで利用不可の場合、`sandboxed: []` のプラグインは起動時にスキップされる。動かすには `plugins: []` に移す必要があるが、その場合 V8 isolate による隔離もリソース制限も無くなり、native 相当の信頼レベルで動く点に注意する。
-
-Cloudflare 上で sandbox runner を使うには、`wrangler.jsonc` に Dynamic Worker Loader のバインディングが必要。
-
-```jsonc title="wrangler.jsonc"
-{
-	"worker_loaders": [{ "binding": "LOADER" }]
-}
-```
-
-> [!important] Dynamic Workers は Open Beta・Workers Paid 必須
-> `@emdash-cms/cloudflare` の sandbox runner は Cloudflare Workers の Dynamic Worker Loader を使う。これは Open Beta かつ **Workers Paid プラン必須**の機能で、無料プランでは sandboxed プラグインを実行できない（バインディングが無い/使えないと runner が起動時に unavailable と報告し、sandboxed プラグインはスキップされる）。native プラグインはこの制約を受けない。
-
----
-
-## native プラグイン
-
-### ファイル構成
-
-sandboxed と異なり、descriptor factory とランタイム（`createPlugin`）は同一プロセスで動くため 1 ファイルにまとめられる。
-
-```
-my-native-plugin/
-├── src/
-│   ├── index.ts          # descriptor factory + createPlugin
-│   ├── admin.tsx         # React 管理画面コンポーネント（任意）
-│   └── astro/            # Portable Text 描画用 Astro コンポーネント（任意）
-│       └── index.ts
-├── package.json
-└── tsconfig.json
-```
-
-### 最小コード例
+native は、descriptor（設定の読み込み時に使う）と `createPlugin`（実行時に動く）を、1 ファイルから名前付きで export する。
 
 ```typescript title="src/index.ts"
 import { definePlugin } from "emdash";
 import type { PluginDescriptor } from "emdash";
 
-export interface AnalyticsOptions {
-	enabled?: boolean;
-	maxEvents?: number;
-}
+export type AnalyticsOptions = { enabled?: boolean };
 
-// descriptor factory ─ astro.config.mjs がビルド時に import する
-export function analyticsPlugin(options: AnalyticsOptions = {}): PluginDescriptor {
+export function analyticsPlugin(options: AnalyticsOptions = {}): PluginDescriptor<AnalyticsOptions> {
 	return {
 		id: "analytics",
 		version: "0.1.0",
@@ -231,13 +93,11 @@ export function analyticsPlugin(options: AnalyticsOptions = {}): PluginDescripto
 	};
 }
 
-// ランタイム側 ─ definePlugin() の戻り値を返す
-export function createPlugin(options: AnalyticsOptions = {}) {
+export function createPlugin(_options: AnalyticsOptions = {}) {
 	return definePlugin({
 		id: "analytics",
 		version: "0.1.0",
-		capabilities: ["network:request"],
-		allowedHosts: ["api.analytics.example.com"],
+		capabilities: ["content:read"],
 		storage: { events: { indexes: ["type", "createdAt"] } },
 		admin: {
 			entry: "@my-org/plugin-analytics/admin",
@@ -247,18 +107,17 @@ export function createPlugin(options: AnalyticsOptions = {}) {
 			"content:afterSave": async (event, ctx) => {
 				await ctx.storage.events.put(`evt_${Date.now()}`, {
 					type: "content:save",
-					contentId: event.content.id,
+					contentId: String(event.content.id),
 					createdAt: new Date().toISOString(),
 				});
 			},
 		},
 		routes: {
 			stats: {
-				// native のルートハンドラは (ctx) の 1 引数 ─ sandboxed の (routeCtx, ctx) と逆
+				// 引数は 1 つ。sandboxed の (routeCtx, ctx) と違う
 				handler: async (ctx) => {
 					const today = new Date().toISOString().split("T")[0];
-					const count = await ctx.storage.events.count({ createdAt: { gte: today } });
-					return { today: count };
+					return { today: await ctx.storage.events.count({ createdAt: { gte: today } }) };
 				},
 			},
 		},
@@ -268,138 +127,75 @@ export function createPlugin(options: AnalyticsOptions = {}) {
 export default createPlugin;
 ```
 
-> [!important] descriptor と `definePlugin` の `id` / `version` / `capabilities` は一致必須
-> `id`・`version`・`capabilities` は descriptor（`astro.config.mjs` がビルド時に見る側）と `definePlugin()`（実行時に動く側）の両方に書く必要があり、値を一致させる。`options` は descriptor → `createPlugin` へそのまま渡される（sandboxed プラグインにはこの経路が無く、設定は KV から読む）。
+- `id` と `version` は、descriptor と `definePlugin()` で同じ値にする。`adminEntry` と `admin.entry` も揃える
+- 外部と通信するときだけ、`network:request` と `allowedHosts` を足す
+- 独自ブロックの描画は、`componentsEntry` が指すモジュールから `export const blockComponents = { youtube: YouTube }`（名前は固定）で渡す
 
-`id` の命名規則は sandboxed の `slug` と同じ（`/^[a-z][a-z0-9_-]*$/`、先頭は小文字、数字開始不可、ドット不可）。バージョンは semver（`"1.0.0"` は可、`"1.0"` は不可）。
+## 登録と sandbox
 
-### Portable Text コンポーネントの提供
+```js title="astro.config.mjs"
+import { sandbox } from "@emdash-cms/cloudflare";
 
-native プラグインは `componentsEntry`（descriptor 側）が指すモジュールから、固定の export 名 `blockComponents` でブロックコンポーネントを提供できる。
-
-```typescript
-// componentsEntry が指すモジュール
-export const blockComponents = { youtube: YouTube };
-```
-
-ユーザーが `<PortableText components={{ ... }} />` で明示指定したコンポーネントが常に優先される。
-
-### astro.config への登録
-
-```typescript title="astro.config.mjs"
-import { defineConfig } from "astro/config";
-import emdash from "emdash/astro";
-import { analyticsPlugin } from "@my-org/plugin-analytics";
-
-export default defineConfig({
-	integrations: [
-		emdash({
-			plugins: [analyticsPlugin({ enabled: true, maxEvents: 500 })],
-		}),
-	],
+emdash({
+	sandboxed: [hello],
+	plugins: [analyticsPlugin()],
+	sandboxRunner: sandbox(), // Node では "@emdash-cms/sandbox-workerd/sandbox"
 });
 ```
 
-native プラグインは常に in-process 実行で、`sandboxed: []` には入れられない。
+- **Cloudflare**: Workers Paid、`LOADER` バインディング、Worker の入口での `PluginBridge` の export の 3 つが要る。どれかが欠けても、サイトは動いたまま sandboxed プラグインだけが読み込まれない。設定ファイルと入口の書き方は `cloudflare-deploy.md`
+- **Node**: `pnpm add @emdash-cms/sandbox-workerd workerd` を入れ、`sandboxRunner` に文字列を渡す。Alpine などの musl のイメージでは動かない
+- データベースは D1 でも Hyperdrive でも使える。`sandbox: false` はデバッグ用で、隔離が無くなる。本番では使わない（Cloudflare では起動しない）
 
----
+## capability とフック
 
-## capabilities 全 12 種
+**content・media・comment・byline・email・`page:fragments` のフックは、登録に capability が要る。無いと、ビルドもインストールも成功したまま、そのフックだけが動かない。** 管理画面には何も出ず、サーバーのログに `[hooks] Plugin "<id>" declares <フック名> hook without <capability> capability — skipping` が出る。フックが発火しないときは、コードより先にこのログを見る。
 
-`emdash-plugin.jsonc`（sandboxed）または `definePlugin()`（native、ドキュメント目的のみ）で宣言する。
-
-| capability | 付与されるアクセス |
+| フック | 要る capability |
 |---|---|
-| `content:read` | `ctx.content.get()` / `ctx.content.list()` |
-| `content:write` | `ctx.content.create()` / `update()` / `delete()`（`content:read` を暗黙に含む） |
-| `taxonomies:read` | `ctx.taxonomies.getAll()` / `getTerms()` / `getEntryTerms()`（`content:read` とは独立） |
-| `media:read` | `ctx.media.get()` / `ctx.media.list()` |
-| `media:write` | `ctx.media.getUploadUrl()` / `upload()` / `delete()`（`media:read` を暗黙に含む） |
-| `network:request` | `ctx.http.fetch()`（`allowedHosts` に限定） |
-| `network:request:unrestricted` | `ctx.http.fetch()` を無制限に（`network:request` を暗黙に含む。宛先をユーザーが実行時に指定するプラグイン専用） |
-| `users:read` | `ctx.users.get()` / `getByEmail()` / `list()` |
-| `email:send` | `ctx.email.send()`（capability 宣言 **かつ** transport プラグインが設定済みのときのみ `ctx.email` が存在する） |
-| `hooks.email-transport:register` | exclusive フック `email:deliver` の登録を許可（transport プロバイダ用） |
-| `hooks.email-events:register` | `email:beforeSend` / `email:afterSend` フックの登録を許可 |
-| `hooks.page-fragments:register` | `page:fragments` フックの登録を許可（native プラグイン専用） |
+| `content:beforeSave` | `content:write` |
+| `content:beforeDelete`、`content:after*` | `content:read` |
+| `content:beforePublish` / `beforeSchedule` / `beforeUnpublish`（公開を止める） | `hooks.content-policy:register` |
+| `media:beforeUpload` | `media:write` |
+| `media:afterUpload` | `media:read` |
+| `comment:*` | `users:read` |
 
-補足:
+ここに無いフックと capability の一覧は、公式の [hooks](https://docs.emdashcms.com/reference/hooks/) と [capabilities](https://docs.emdashcms.com/plugins/creating-plugins/capabilities/) を見る。間違えやすい点:
 
-- **暗黙の包含**: `content:write` は `content:read` を、`media:write` は `media:read` を、`network:request:unrestricted` は `network:request` を、それぞれ暗黙に含む（両方を書く必要はない）。
-- Storage（`ctx.storage`）と KV（`ctx.kv`）は capability 不要で常に使える（自プラグインのスコープに限定）。
-- `emdash-plugin bundle` / `publish` は capability の綴りチェック・`network:request` に `allowedHosts` が空でないこと・`network:request:unrestricted` に `allowedHosts` が空であることをビルド時に検証する。
+- `ctx.storage`・`ctx.kv`・`ctx.settings` は、capability なしで使える。`ctx.storage` のコレクションは宣言が要る
+- 保存と同時に公開するために `content:beforeSave` で `status` を返しても無視される。`content:publish` を宣言して `ctx.content.publish()` を呼ぶ
+- 隔離して動かすと、フックの `dependencies`・`errorPolicy`・`timeout` は効かず、読み込んだ順に動く
+- `read:content`・`network:fetch` などの古い名前は、manifest の検証と公開で拒否される
 
----
+## 開発と配布
 
-## hooks 全 25 種
+CLI は `emdash-plugin`（`@emdash-cms/plugin-cli`）。サイト用の `emdash` とは別のコマンドで、`login` も別物（こちらは公開者のログイン）。
 
-> [!note] 個数の訂正
-> `docs/src/content/docs/reference/hooks.mdx` を直接確認したところ、掲載されているフックは **25 種**（content 系 9・media 系 2・cron 1・email 系 3・comment 系 4・page 系 2・plugin lifecycle 系 4）。
+```bash
+pnpm dlx @emdash-cms/plugin-cli init my-plugin   # 雛形（テストと creating-plugins スキルも入る）
+pnpm exec emdash-plugin dev                      # 変更を見てビルドし直す
+pnpm exec emdash-plugin validate                 # manifest の検査（通信なし）
+pnpm exec emdash-plugin bundle --validate-only   # 公開できる形かの検査
+```
 
-| フック | 発火タイミング | 変更可否 | Exclusive | 必要 capability |
-|---|---|---|---|---|
-| `content:beforeSave` | コンテンツ保存前 | コンテンツデータ | No | ─ |
-| `content:afterSave` | コンテンツ保存後 | なし | No | ─ |
-| `content:beforeDelete` | コンテンツ削除前 | 削除をキャンセル可 | No | ─ |
-| `content:afterDelete` | コンテンツ削除後 | なし | No | ─ |
-| `content:afterPublish` | コンテンツ公開後 | なし | No | ─ |
-| `content:afterUnpublish` | コンテンツ非公開化後 | なし | No | ─ |
-| `content:afterRestore` | コンテンツ復元後 | なし | No | `content:read` |
-| `content:afterSchedule` | コンテンツの公開予約後 | なし | No | `content:read` |
-| `content:afterUnschedule` | コンテンツの公開予約解除後 | なし | No | `content:read` |
-| `media:beforeUpload` | ファイルアップロード前 | ファイルメタデータ | No | ─ |
-| `media:afterUpload` | ファイルアップロード後 | なし | No | ─ |
-| `cron` | スケジュールタスク発火時 | なし | No | ─（`ctx.cron.schedule()` で登録） |
-| `email:beforeSend` | メール配信前 | メッセージ、送信キャンセル可 | No | `hooks.email-events:register` |
-| `email:deliver` | transport 経由でメールを配信 | なし | **Yes** | `hooks.email-transport:register` |
-| `email:afterSend` | メール配信成功後 | なし | No | `hooks.email-events:register` |
-| `comment:beforeCreate` | コメント保存前 | コメント、拒否可 | No | `users:read` |
-| `comment:moderate` | コメントの承認可否を決定 | ステータス | **Yes** | `users:read` |
-| `comment:afterCreate` | コメント保存後 | なし | No | `users:read` |
-| `comment:afterModerate` | 管理者がコメントステータスを変更後 | なし | No | `users:read` |
-| `page:metadata` | 公開ページのヘッド描画時 | メタタグを追加 | No | 不要 |
-| `page:fragments` | 公開ページのボディ描画時 | スクリプト注入 | No | `hooks.page-fragments:register`（native 専用） |
-| `plugin:install` | プラグイン初回インストール時 | なし | No | ─ |
-| `plugin:activate` | プラグイン有効化時 | なし | No | ─ |
-| `plugin:deactivate` | プラグイン無効化時 | なし | No | ─ |
-| `plugin:uninstall` | プラグイン削除時 | なし | No | ─ |
+- テストは `@emdash-cms/plugin-test`。`createPluginTestHost()` はフックとルートを直接呼ぶ。`createPluginRuntimeTestHost()` は、記事の保存などの実際の操作からプラグインに届くかを確かめる
+- 公開先は plugin registry（https://plugins.emdashcms.com ）。Atmosphere アカウントでログインする。**`login` と `publish` は外部に出る操作なので、対象の slug・版・公開者を示し、ユーザーの承認を得てから行う**。ログインはユーザーがブラウザで行う
+- 同じ版は公開し直せない。registry は実験的なので、`@emdash-cms/plugin-cli` は版を固定する。手順は公式の [publishing](https://docs.emdashcms.com/plugins/creating-plugins/publishing/)
+- native は registry に出せないので npm で配る。旧 marketplace は、すでに入れたプラグインの更新のためだけに残っている。新しく使わない
 
-「必要 capability」列の「─」は、フックの**登録自体**に特別な capability が要らないという意味。ハンドラ内で `ctx.content` 等のデータアクセス API を呼ぶ場合は、別途対応する capability（`content:read` 等）の宣言が要る。
+## 設定と秘密
 
-メール系フックの実行順は `email:beforeSend` → `email:deliver` → `email:afterSend`。コメント系は `comment:beforeCreate` → `comment:moderate` → `comment:afterCreate`（`comment:afterModerate` は管理者操作時に別途発火）。
+利用者が変える値は `ctx.settings`、内部の状態は `ctx.kv` に置く。`admin.settingsSchema` で `type: "secret"` にした値は、`EMDASH_ENCRYPTION_KEY` で暗号化して保存される。Block Kit の `secret_input` は表示を隠すだけで、暗号化はしない。API キーなどの値は、ユーザーが管理画面で入力する。
 
-hook 設定オブジェクトの共通オプション（`priority` / `timeout` / `dependencies` / `errorPolicy` / `exclusive`）は `emdash types` 等と同様に公式リファレンス（`reference/hooks.mdx`）を参照する。
-
----
+manifest の `admin` に `pages` か `widgets` を書いたら、`admin` という名前のルートが要る。
 
 ## トラブルシューティング
 
-| 症状 | 原因 / 対処 |
+| 症状 | 原因と対処 |
 |---|---|
-| `ctx.content` が `undefined` で TypeError | capability 未宣言。`ctx.content` / `ctx.media` / `ctx.http` / `ctx.users` / `ctx.email` は対応する capability を宣言したプラグインにしか生成されない（sandboxed の PluginContext factory がゲートしている） |
-| `email:deliver` / `page:fragments` フックを登録したのにビルドが通らない、または動かない | `hooks.email-transport:register` / `hooks.page-fragments:register` の宣言漏れ。`page:fragments` は native プラグイン専用（sandboxed では使えない） |
-| `ctx.email` が常に `undefined` | `email:send` capability を宣言していても、`email:deliver` を実装した transport プラグイン（例: `cloudflareEmail()`）が有効化・選択されていないと `ctx.email` は生成されない |
-| sandboxed プラグインが起動時に無言でスキップされる | `sandboxRunner` が未設定、または現在のプラットフォームでランナーが unavailable（Cloudflare なら `wrangler.jsonc` の `worker_loaders` バインディング未設定、または無料プランで Dynamic Workers が使えない）。`plugins: []` に移せば動くが native 相当の信頼レベルになる点に注意 |
-| 無料プランで sandboxed プラグインが動かない | Dynamic Workers（Worker Loader）は Open Beta・**Workers Paid プラン必須**。native への切り替えを検討する |
-| native の descriptor と `definePlugin` で挙動が食い違う | `id` / `version` / `capabilities` が両者で一致しているか確認する（descriptor はビルド時、`definePlugin` はリクエスト時に参照される別々のコピー） |
-| `slug` / `id` が拒否される | `/^[a-z][a-z0-9_-]*$/` に反している（大文字・先頭数字・`@`・`/`・ドットは不可）。npm パッケージ名とは別の識別子として設計する |
-| `emdash-plugin bundle` が `network:request` でエラー | `allowedHosts` が空。`network:request:unrestricted` を使う場合は逆に `allowedHosts` を空にする |
-| sandboxed プラグインが Hyperdrive（Postgres）デプロイで動かない | サンドボックスプラグインブリッジは D1 バインディングに直接依存するため D1 専用。Hyperdrive 構成では sandboxed プラグインが使えない（既知の制約） |
-
----
-
-## 参照ドキュメント
-
-- プラグイン概要: `docs/src/content/docs/plugins/overview.mdx`
-- 形式の選び方: `docs/src/content/docs/plugins/creating-plugins/choosing-a-format.mdx`
-- sandboxed チュートリアル: `docs/src/content/docs/plugins/creating-plugins/your-first-plugin.mdx`
-- マニフェスト全項目: `docs/src/content/docs/plugins/creating-plugins/manifest.mdx`
-- capabilities: `docs/src/content/docs/plugins/creating-plugins/capabilities.mdx`
-- hooks 全量: `docs/src/content/docs/reference/hooks.mdx`
-- `emdash-plugin` CLI: `docs/src/content/docs/plugins/creating-plugins/cli.mdx`
-- native チュートリアル: `docs/src/content/docs/plugins/creating-native-plugins/your-first-native-plugin.mdx`
-- Portable Text コンポーネント: `docs/src/content/docs/plugins/creating-native-plugins/portable-text-components.mdx`
-- ページフラグメント: `docs/src/content/docs/plugins/creating-native-plugins/page-fragments.mdx`
-- React 管理画面: `docs/src/content/docs/plugins/creating-native-plugins/react-admin.mdx`
-- 配布・公開: `docs/src/content/docs/plugins/creating-plugins/publishing.mdx`
-- メール transport・Forms プラグインは `email-and-forms.md` を参照
+| フックが発火しない | capability の宣言漏れ。ログの `skipping` を探す |
+| `ctx.content`・`ctx.media`・`ctx.http`・`ctx.users` などが `undefined` | 対応する capability が無い |
+| `ctx.email` が `undefined` | `email:send` の宣言か、有効なメールの配信役のどちらかが無い（`email-and-forms.md`） |
+| sandboxed プラグインが読み込まれない、管理画面からの導入が `SANDBOX_NOT_AVAILABLE` | `sandboxRunner` が未設定か、使えない。ログの `Plugin sandbox is configured but not available on this platform:` の後に理由が出る。`LOADER`・`PluginBridge`・Workers Paid（Node は `workerd`）を見る |
+| `slug` が拒否される | 小文字で始め、小文字・数字・`_`・`-` で 64 文字まで。native の `id` は小文字・数字・`-` にする（`_` は使えない） |
+| `bundle` が `network:request` でエラー | `allowedHosts` が空。`network:request:unrestricted` では逆に空にする |

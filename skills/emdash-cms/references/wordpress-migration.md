@@ -1,7 +1,20 @@
 # WordPress から EmDash への移行
 
-> [!note] 基準
-> 本リファレンスは emdash 0.29.0（2026-07-10 リリース）/ 2026-07-13 検証を基準とする。作業開始前に公式移行ガイド（`docs/src/content/docs/migration/from-wordpress.mdx`、`migration/content-import.mdx`）で現行仕様を確認する。
+基準: emdash 1.8.0 / emdash-exporter 1.2.0（2026-12-24 確認）。正本は公式の [Migrate from WordPress](https://docs.emdashcms.com/migration/from-wordpress/) と [Content import](https://docs.emdashcms.com/migration/content-import/)。
+
+**移るデータは経路で違う。** ACF・SEO・コメントが要る案件で WXR を選ぶと、後から気づくことになる。
+
+| データ | WXR ファイル | `emdash-exporter` 1.2.0 以上 |
+|---|---|---|
+| 投稿・固定ページ・カスタム投稿タイプ、カテゴリ・タグ、著者、メニュー、再利用ブロック | 移る | 移る |
+| メディア | 移る（元のサイトからダウンロード） | 同左 |
+| カスタムタクソノミー | EmDash 側に定義があるものだけ | 定義も作れる |
+| ACF などのカスタムフィールド | **移らない**（解析画面に候補が出るだけ） | 移行先に対応するフィールドがあれば移る |
+| Yoast / Rank Math のタイトルと説明 | **移らない** | 移る（取り込み時に選ぶ） |
+| コメント | **移らない** | 移る |
+| サイト名・ロゴ・favicon | **移らない** | 移る（取り込み時に選ぶ） |
+
+exporter が 1.2.0 より古いと、コメント・メニュー・ロゴ・favicon が**無言で欠ける**。WordPress の **プラグイン** 画面で版を見てから始める。
 
 ## 移行可否の事前判定
 
@@ -13,7 +26,7 @@
 
    | 分類 | 例 | 移行での扱い |
    |---|---|---|
-   | ACF / SEO 系 | Advanced Custom Fields・Yoast・Rank Math | データが自動移行される（好適）。ACF はフィールド型推論、SEO メタは `seo` オブジェクトにマッピング |
+   | ACF / SEO 系 | Advanced Custom Fields・Yoast・Rank Math | `emdash-exporter` 1.2.0 以上を使えば移る。WXR では移らない。ACF の繰り返し・関連などは JSON で入り、関連の値は WordPress の ID のままなので、テンプレート側の作業が残る。SEO は `seo_title` / `seo_description` フィールドに入る |
    | フォーム・アナリティクス系 | Contact Form 7・WPForms・GA 系 | 設定は書き直しだが移植容易。フォームは `@emdash-cms/plugin-forms` で置換する |
    | カスタムブロック提供系 | 独自 Gutenberg ブロックを足すプラグイン | ブロックは `htmlBlock` に落ちる。表示を保つには Portable Text コンポーネント化が要る |
    | WooCommerce・マルチサイト・コアパッチ系 | WooCommerce・マルチサイト構成・コア内部にパッチを当てるもの | 移植不向き。含まれる場合は当該領域を移行対象外と判定する |
@@ -22,171 +35,132 @@
 
 人間向けの受注前チェックリスト（見積もり観点での整理）は `docs/emdash-cms.md` の「WordPress 移行の適用範囲」を参照。
 
-## 移行経路の全体像
+## 取り込み元の選び方
 
-WordPress からの移行は **CLI コマンドではなく、admin dashboard のインポートウィザード**（または REST `/_emdash/api/import/wordpress/`）から行う。全ソース共通で 4 段階のフローを踏む。
+取り込みは、管理画面の **Import**（`/_emdash/admin/import/wordpress`）で行う。
 
-```
-Connect（接続） → Analyze（解析） → Prepare（スキーマ準備） → Execute（インポート実行）
-```
-
-インポート元は 3 種類あり、対応範囲が異なる。
-
-| ソース | 対象 | プローブ | OAuth | 完全インポート |
-|---|---|---|---|---|
-| `wxr` | WordPress エクスポートファイル（.xml） | 不要 | 不要 | 可 |
-| `wordpress-com` | WordPress.com ホスティングサイト | 可 | 要 | 可 |
-| `wordpress-rest` | セルフホスト WordPress（汎用 REST プローブ） | 可 | 不要 | **プローブのみ**（公式ドキュメント記載） |
-
-**WXR ファイルアップロードが最も完全な移行方法**として公式に推奨されている。ドラフト・カスタムフィールド・非公開投稿を含め全データを捕捉できる。
-
-> [!warning] emdash-exporter（WordPress 側プラグイン）と docs の記載に差分あり
-> WP 側に導入する `emdash-exporter` プラグイン（後述）の README は「ワンクリックでファイルダウンロードなしにインポートできる」「投稿・メディア・タクソノミー・カスタムフィールドを含め全データをエクスポートできる」と謳っており、認証つき REST エンドポイント（`/analyze` `/content` `/media` `/taxonomies` `/options`）を提供する。一方 EmDash 本体の公式ドキュメント（`content-import.mdx`）は「セルフホスト WordPress の REST 経路はプローブのみ（Probe: Yes / Full Import: Probe only）」と明記している。どちらが admin dashboard のインポートウィザードに実際に配線されているかは今回の裏取りでは確認できなかった。**本番移行では WXR ファイルアップロードを主経路とし、`emdash-exporter` 経由の完全インポートを使う場合は事前に EmDash 側の管理画面で実際にフルインポートが選べるか検証してから計画する。**
-
-## WordPress 側の準備（WXR エクスポート）
-
-1. WordPress admin で **ツール → エクスポート → すべてのコンテンツ → エクスポートファイルをダウンロード**
-2. EmDash admin で **設定 → インポート → WordPress** を開く
-3. `.xml` ファイルをドラッグ&ドロップ、またはクリックして選択（ブラウザ内でパースされる）
-
-再実行は安全（WordPress ID でマッチングされるため重複作成されない）。
-
-## WordPress 側の準備（emdash-exporter プラグイン経由・参考）
-
-`emdash-exporter`（https://github.com/emdash-cms/wp-emdash 内 `plugins/emdash-exporter`、PHP プラグイン、2026-07-13 時点 stable tag 1.0.0）を使うと、WP 側に REST API を追加してファイルダウンロードなしでの連携を狙える。
-
-- 認証: WordPress Application Passwords（WordPress 5.6+ 組み込み機能）。ユーザープロフィールで発行し、ユーザー名 + アプリケーションパスワードで REST 認証する
-- エンドポイント: すべて `/wp-json/emdash/v1/` 配下
-  - `GET /probe` ─ 認証不要。サイト情報・対応可否を返す
-  - `GET /analyze` ─ 要認証。インポート計画用のサイト全体解析
-  - `GET /content?post_type=post` ─ 要認証。投稿取得（ページネーションあり）
-  - `GET /media` / `GET /media/{id}?include_data=true` ─ 要認証。メディア取得（後者は base64 データを含められる）
-  - `GET /taxonomies` ─ 要認証。タクソノミー・タームの取得
-  - `GET /options` ─ 要認証。サイトオプションの取得
-- 対応データ: 投稿・固定ページ・カスタム投稿タイプ（ドラフト含む）、ACF フィールド、Yoast SEO / Rank Math の SEO メタ、カテゴリ・タグ・カスタムタクソノミー（階層保持）、投稿者情報
-
-導入手順: `emdash-exporter` フォルダを `/wp-content/plugins/` にアップロード → 有効化 → ユーザープロフィールでアプリケーションパスワードを発行 → EmDash 側でサイト URL と認証情報を入力してインポート開始。
-
-## Content Conversion（変換仕様）
-
-### Gutenberg → Portable Text
-
-| Gutenberg ブロック | Portable Text | 備考 |
+| 取り込み元 | 使う場面 | 取り込み |
 |---|---|---|
-| `core/paragraph` | `block` style="normal" | インラインマーク保持 |
-| `core/heading` | `block` style="h1〜h6" | レベルはブロック属性から |
-| `core/image` | `image` block | メディア参照を更新 |
-| `core/list` | `block` + `listItem` type | 順序・非順序リスト両対応 |
-| `core/quote` | `block` style="blockquote" | 引用元を含む |
-| `core/code` | `code` block | 言語属性を保持 |
-| `core/embed` | `embed` block | URL とプロバイダを保存 |
-| `core/gallery` | `gallery` block | 画像参照の配列 |
-| `core/columns` | `columns` block | ネスト構造を保持 |
-| 未知のブロック | `htmlBlock` | 生 HTML をそのまま保持（要目視確認） |
+| exporter（移行キーか、サイトの URL） | WordPress にプラグインを入れられる。**既定はこちら** | できる |
+| WXR（`.xml`） | プラグインを入れられない。ACF・SEO・コメントが要らない | できる |
+| URL だけ（素の REST） | 公開中の件数を見たいだけ | できない（件数の確認だけ） |
 
-未知のブロックは `htmlBlock` として元の HTML とブロックメタデータごと保存される。**目視確認すべきもの**は次の 3 種類。
+- WXR は 256 MiB まで（変えられない）。Workers では、約 30MB を超えたら exporter を使う
+- WordPress.com のサイトも、WXR か exporter を使う
+- EmDash はサーバーから WordPress につなぐので、`localhost`・プライベート IP・`.local` のサイトには届かない。手元の WordPress は、公式ガイドのトンネルの手順を使う
+- `emdash import wordpress <file>` は、ファイルを JSON に変換するだけで、サイトには取り込まない。`--resume` もこの変換の再開で、管理画面の取り込みの再開ではない
 
-- 埋め込み（`core/embed`）─ プロバイダによっては Portable Text 側にレンダリング用カスタムコンポーネントが必要
-- ショートコード ─ Classic Editor 由来のショートコードは変換対象外。カスタムブロックとして手動で Portable Text コンポーネント化する
-- カスタムブロック（サードパーティプラグイン提供のブロック）─ 大半は `htmlBlock` に落ちるため、表示崩れが無いか個別確認する
+## 手順
 
-Classic Editor の HTML はインラインスタイル（`<strong>` `<em>` `<a>`）がマークとして変換され、Portable Text ブロックになる。
+1. **控えを取る**: WordPress の DB と `wp-content/uploads` のバックアップ、旧 URL の一覧、パーマリンクの形、メニュー、既存のリダイレクト、投稿タイプごと・ステータスごとの件数
+2. **取り込み元を用意する**
+   - exporter: [wp-emdash](https://github.com/emdash-cms/wp-emdash) の `plugins/emdash-exporter` を WordPress に入れて有効にし、**ツール → EmDash Migration** で移行キーを作る
+   - WXR: **ツール → エクスポート → すべてのコンテンツ**
+3. **つなぐ**: 管理画面の **Import** で、移行キーを貼るか、WXR を選ぶ。**移行キーとアプリケーションパスワードは、ユーザーが管理画面に入力する**（エージェントは値を聞かない）。URL でつなぐときは、WordPress のアプリケーションパスワードの画面で承認する
+4. **見直す**: 投稿タイプごとの行き先、著者の対応、メニュー・サイト情報・SEO を取り込むかを決める。`Incompatible` は、同じ名前で型の違うフィールドがある印。行き先を変えるか、**Content Types** で直す
+5. **取り込む**: 足りないコレクションとフィールドが作られ、記事が入る。既存のフィールドの型は変わらない
+6. **メディアを写す**: 元のサイトからダウンロードし、本文の URL を書き換える。終わるまで、元のサイトを公開したままにする。1 件の上限は `maxUploadSize`（既定 50 MB）
+7. **確かめる**: 下の「取り込んだ後の確認」
 
-### ステータスマッピング
+稼働中の EmDash のサイトに取り込むと、スキーマと記事が増える。バックアップを取り、対象のサイトを示して承認を得てから行う。
 
-| WordPress ステータス | EmDash ステータス |
+### やり直すとき
+
+既存の記事は、**コレクション・slug・言語**で見分けて飛ばす。WordPress の ID では見ない。slug を変えてから再実行すると、同じ記事が二重に入る。メディアは中身のハッシュで見分けるので、再実行しても増えない。
+
+## ステータスの対応
+
+| WordPress | EmDash |
 |---|---|
 | `publish` | `published` |
-| `draft` | `draft` |
-| `pending` | `pending` |
-| `private` | `private` |
-| `future` | `scheduled` |
-| `trash` | `archived` |
+| `draft`・`pending`・`private`・`trash`・そのほか | `draft` |
+| `future`（取り込みの時点より後の日付） | `scheduled` |
+| `future`（過去の日付、日付なし） | `draft` |
+| パスワード保護の記事（WXR） | `draft`。完了画面に一覧が出る |
+| パスワード保護の記事（exporter） | **保護が外れ、上の対応のまま入る。公開記事は公開のまま届く** |
 
-## 移行対象データ
+- exporter はパスワード保護の情報を送らない。保護された記事を WordPress 側で先に洗い出し、取り込んだらすぐ下書きに戻す。公開前のサイトで取り込む
+- `private` だった記事も `draft` に混ざる。まとめて公開しない
+- 下書きにも元の日付が入る。古い下書きを公開すると、公開日が古い日付になる
+- 公式の Content import の表は `future` を `draft` と書いているが、実装と Migrate from WordPress の記述は上のとおり（1.8.0）
 
-- 投稿・固定ページ・カスタム投稿タイプ（新規コレクションとして自動作成、または既存コレクションへフィールド追加）
-- メディア（インポートウィザードで別工程として実行。WordPress URL からダウンロード、コンテンツハッシュで重複排除、コンテンツ内 URL を自動書き換え）
-- カテゴリ・タグ（階層を保持してタクソノミーとしてインポート）
-- 著者（`authorId` によるオーナーシップ設定 + byline 作成。EmDash ユーザーへのマッピングがあればそのユーザーに紐づけ、無ければゲスト byline を作成。複数著者のインポート済みエントリは `primaryBylineId` を先頭クレジットとして設定）
-- カスタムフィールド・ACF（型推論つきで解析される。数値文字列→`number`、`"1"/"0"/"true"/"false"`→`boolean`、ISO 日付→`date`、シリアライズされた PHP/JSON→`json`、`_thumbnail_id` のような WordPress ID→`reference`。内部フィールド `_edit_` `_wp_` 始まりは既定で非表示、SEO プラグインのフィールドは `seo` オブジェクトにマッピング）
-- 再利用ブロック（`wp_block`）は [Sections](https://docs.emdashcms.com) としてインポートされる
-- コメントは今回のリサーチで移行対象としての明記を確認できなかった（記載無し）
+## 変換の仕様
 
-> [!note] ACF リピーター・フレキシブルコンテンツ
-> JSON としてインポートされる。EmDash 側で対応する Portable Text または配列フィールドを作成してデータを構造化する必要がある。
+### Gutenberg から Portable Text へ
 
-## URL リダイレクト
+| Gutenberg | 結果 |
+|---|---|
+| 段落・見出し・リスト・引用 | そのまま対応する形（リンクや太字も残る） |
+| 画像・ギャラリー・カバー・ファイル・ボタン・表・プルクオート | 対応するブロック |
+| コード・整形済み・詩 | `code` |
+| 埋め込み・動画・音声 | `embed` |
+| カラム・メディアとテキスト | `columns` |
+| グループ | 中身だけを展開 |
+| 区切り・余白・続きを読む・改ページ | `break` |
+| カスタム HTML・ショートコード・未知のブロック | `htmlBlock`（元の HTML とブロック名を保存） |
 
-インポート後、EmDash はリダイレクトマップを生成する。
+Classic Editor の HTML も、同じ変換を通る（表も移る）。
 
-```json
-{
-  "redirects": [
-    { "from": "/?p=123", "to": "/posts/hello-world" },
-    { "from": "/2024/01/hello-world/", "to": "/posts/hello-world" },
-    { "from": "/category/news/", "to": "/categories/news" }
-  ],
-  "feeds": [
-    { "from": "/feed/", "to": "/rss.xml" },
-    { "from": "/feed/atom/", "to": "/atom.xml" }
-  ]
-}
-```
+**目視で確かめるもの**:
 
-このリダイレクトマップを Cloudflare のリダイレクトルール、ホスティング先のリダイレクト設定、または `astro.config.mjs` の `redirects` オプションに適用する。
+- サーバー側で描くブロック（最新の投稿、プラグインのブロックなど）: 保存された HTML が無いので、**サイトに何も出ない**。編集画面で `htmlBlock` の HTML タブを開くと、元が何だったか分かる
+- ショートコード: 動かない。Portable Text の独自ブロックとして作り直す
+- 埋め込み: 種類によっては、描画用のコンポーネントが要る
 
-## 概念対応表（コード移植時の参照用）
+### フィールド・著者・タクソノミー
 
-| WordPress | EmDash | 備考 |
-|---|---|---|
-| `register_post_type()` | admin UI でのコレクション作成 | ダッシュボードまたは API 経由 |
-| `register_taxonomy()` | タクソノミーまたは配列フィールド | 複雑さに応じて選択 |
-| `register_meta()` | コレクションスキーマのフィールド | 型つき、キーバリューではない |
-| `WP_Query` | `getEmDashCollection(filters)` | ランタイムクエリ |
-| `get_post()` | `getEmDashEntry(collection, id)` | エントリまたは null を返す |
-| `wp_insert_post()` | `POST /_emdash/api/content/{type}` | REST API |
-| `the_content` | `<PortableText value={...} />` | Portable Text レンダリング（`emdash/ui`） |
-| `add_shortcode()` / `register_block_type()` | Portable Text カスタムブロック | カスタムコンポーネントで描画 |
-| `wp_options` | `ctx.kv` | キーバリューストア（プラグイン内） |
-| `wp_postmeta` | コレクションフィールド | 構造化、キーバリューではない |
-| `$wpdb` | `ctx.storage` | 直接ストレージアクセス（プラグイン内） |
+- **ACF（exporter）**: テキスト・数値・真偽は対応する型、選択・チェックボックス・繰り返し・グループ・関連などは JSON になる。関連の値は WordPress の ID、画像・ファイル・ギャラリーは WordPress 側のメディアを指したまま。テンプレートで使う前に直す
+- **著者**: EmDash のユーザーに対応させる。対応が無ければ、ゲストの署名（byline）になる
+- **再利用ブロック**: Sections に入る
+- **カスタムタクソノミー（WXR）**: EmDash に定義が無いと、報告されて割り当てが飛ばされる。先に定義を作る
 
-## 移行後チェックリスト
+## URL のリダイレクト
 
-- URL 構造 ─ 新旧の URL パターンを比較し、生成されたリダイレクトマップを実サイトのルーティング設定に反映したか
-- 画像パス ─ メディアインポート後、コンテンツ内の画像 URL が新ストレージ（R2 等）を指すよう書き換えられているか
-- 型生成 ─ スキーマ変更（新規コレクション作成・フィールド追加）後に `pnpm exec emdash types` を再実行したか
-- 未知のブロック ─ `htmlBlock` として保存された箇所を目視確認し、埋め込み・ショートコード・カスタムブロックの表示崩れが無いか
-- フィールド型の衝突 ─ インポートウィザードが警告した型不一致を解消したか（EmDash 側フィールドのリネーム、マッピング変更、コレクション再作成のいずれかで対応）
-- 大容量エクスポートの扱い ─ 100MB を超える WXR は WordPress 側で投稿タイプ別に分割エクスポートし、順次インポートする
+**管理画面の取り込みは、リダイレクトを作らない。** 手順 1 で控えた旧 URL の一覧から、変わるものを自分で登録する。
 
-> [!warning] 公式ドキュメントの `--resume` 記載について
-> `from-wordpress.mdx` は大容量エクスポート対応として「CLI を `--resume` 付きで使う」と言及しているが、現行 CLI の実装（`packages/core/src/cli/index.ts`）には WordPress インポート関連のコマンドが配線されていない（`emdash import:wordpress` は存在しない）。この記載は docs 側が実装に先行しているか、admin dashboard 経由のフローを指した比喩表現の可能性がある。大容量移行を計画する際は、CLI の `--resume` が使える前提を置かず、admin dashboard 経由で投稿タイプ別に分割インポートする方針を基本とする。
+- 登録先は、管理画面の **Redirects**（301 / 302 / 307 / 308 / 410 / 451）。`/old/[slug]` と `/old-blog/[...path]` の形でまとめて書ける。件数が多ければ、Cloudflare のリダイレクトルールや `astro.config.mjs` の `redirects` でもよい
+- `/?p=123` の形は、EmDash の Redirects では受けられない（クエリ文字列を見ずに照合するため）。要るなら Cloudflare 側で処理する
+- `/feed/`・カテゴリ・タグ・著者・日付のアーカイブ、`/wp-content/uploads/` の直リンクも、忘れずに一覧へ入れる
+
+## 取り込んだ後の確認
+
+- 件数が、投稿タイプごと・ステータスごとに元と合うか
+- パスワード保護・非公開だった記事が、公開されていないか（ログアウトした状態で開く）
+- Gutenberg・Classic・ショートコードを含む記事を、代表で開いて見たか。`htmlBlock` の箇所を見たか
+- アイキャッチと本文の画像が、EmDash の URL から出ているか
+- 著者・カテゴリ・タグ・メニュー・翻訳が合うか。exporter なら、コメント・サイト情報・SEO も見る
+- 旧 URL を巡回し、変わったものがすべて転送されるか
+- 型を作り直したか（`astro dev` で `emdash-env.d.ts` が更新される。リモートなら `emdash types --url <サイト>`）
+
+元の WordPress とバックアップは、新しいサイトが安定して動くまで消さない。取り込みが終わったら、移行キーはユーザーが WordPress 側で取り消す。
 
 ## トラブルシューティング
 
-| 症状 | 対応 |
+| 症状 | 対処 |
 |---|---|
-| "XML parsing error" | エクスポートファイルが破損・不完全な可能性。WordPress から再エクスポートする |
-| メディアダウンロード失敗 | 認証が必要な画像や移動済み画像が原因。インポート自体は継続し、失敗した URL はログに記録されるので手動対応する |
-| フィールド型の衝突 | 既存コレクションに互換性のない型のフィールドがある場合に発生。EmDash 側フィールドのリネーム／WordPress 側フィールドのマッピング変更／コレクションの削除・再作成のいずれかで解消する |
-| インポート結果に警告・失敗が混在 | インポート完了後のサマリーで確認できる。失敗した項目はドラフトとして保存され、元コンテンツは `_importError` に記録されるのでレビューする |
+| `Couldn't detect WordPress` | 公開のアドレスで届くかを見る。手元のサイトはトンネルが要る |
+| ボット対策で止められたと出る | Cloudflare の WAF で `/wp-json/emdash/v1/` と `/wp-content/uploads/` を飛ばす規則を、移行の間だけ足す。Free の Bot Fight Mode は規則で飛ばせないので、その間だけ切る。変更はユーザーの承認を得てから |
+| XML が読めない | 書き出しが途中で切れている。WordPress からやり直す。文字コードの変わる編集をしない |
+| `PAYLOAD_TOO_LARGE`（413） | WXR が 256 MiB を超えた。exporter を使う |
+| 投稿タイプが `Incompatible` | 同じ名前で型の違うフィールドがある。行き先を変えるか、**Content Types** で直す |
+| メディアの一部が失敗する | 結果の一覧に URL が出る。ログインが要る画像、消えた画像、`File exceeds the upload size limit`（`maxUploadSize` を上げる）を直し、メディアの手順だけをやり直す |
+| 一部の記事が入っていない | 失敗した記事は、下書きにも残らない。結果画面のエラーの一覧で題名と理由を見て、直してから再実行する。予約に失敗したものだけは、下書きで入る |
 
-## プラグインの移植（参考）
+## コードとプラグインの移植
 
-WordPress プラグインを EmDash プラグインとして移植する詳細（フック対応表・ストレージ対応・設定スキーマ・移植プロセス）は公式ドキュメント `migration/porting-plugins.mdx` を参照する。要点のみ:
+テーマは Astro で作り直す。プラグインの PHP は動かないので、振る舞いを移す。
 
-- WordPress の `add_action()` / `add_filter()`（文字列フック名）に対し、EmDash は型つきフックをプラグイン定義内に宣言する（`content:beforeSave` 等）
-- `wp_options` → `ctx.kv`、カスタムテーブル（`$wpdb`）→ ストレージコレクション（`ctx.storage`）
-- 良い移植候補: カスタムフィールド・SEO プラグイン・コンテンツ加工・管理画面拡張・アナリティクス・フォーム
-- 不向きな候補: マルチサイト機能、WooCommerce/Gutenberg 密結合の統合、WordPress コア内部にパッチを当てるプラグイン
+| WordPress | EmDash |
+|---|---|
+| `register_post_type()` / `register_taxonomy()` / `register_meta()` | 管理画面のコレクション・タクソノミー・フィールド |
+| `WP_Query` / `get_post()` | `getEmDashCollection()` / `getEmDashEntry()` |
+| `the_content` | `<PortableText />`（`emdash/ui`） |
+| `add_shortcode()` / `register_block_type()` | Portable Text の独自ブロック |
+| `add_action()` / `add_filter()` | プラグインの型つきフック（`content:beforeSave` など） |
+| `wp_options` | 利用者が変える値は `ctx.settings`、内部の値は `ctx.kv` |
+| `$wpdb` の独自テーブル | `ctx.storage` に宣言したコレクション（DB を直接は触れない） |
 
-プラグインの実装形式（sandboxed / native の使い分け、capabilities 一覧）は本スキルの別リファレンスまたは公式 `plugins/` docs を参照する（本ファイルの対象範囲外）。
+- 移植に向く: WordPress のコアに頼らない処理（入力の検査、外部 API、独自の記録、設定、管理用の道具）
+- 移植しない: Astro か EmDash が置き換えるもの（ページキャッシュ、リライト、テンプレートの選択、コアの書き換え）。投稿タイプを定義するだけのプラグインは、コレクションを作れば足りる
 
-## 参照ドキュメント
-
-- `docs/src/content/docs/migration/from-wordpress.mdx` ─ WXR インポートの手順・変換仕様
-- `docs/src/content/docs/migration/content-import.mdx` ─ 3 ソースの詳細・API エンドポイント仕様
-- `docs/src/content/docs/migration/porting-plugins.mdx` ─ プラグイン移植
-- https://github.com/emdash-cms/wp-emdash（`plugins/emdash-exporter`）─ WP 側エクスポータープラグイン
+形式の選び方は `plugin-development.md`。詳細は公式の [Porting plugins](https://docs.emdashcms.com/migration/porting-plugins/) と [Porting themes](https://docs.emdashcms.com/themes/porting-wp-themes/)、公式スキルの `wordpress-plugin-to-emdash`・`wordpress-theme-to-emdash`。
