@@ -2,7 +2,7 @@
 
 Mac の GUI 操作・スクショ採取の依頼を受けたとき、**どの方式で実行するのが最適かを判定してから動く**ルータースキルです。
 
-Claude Code には「画面を見て操作する」手段が複数あります（公式 computer-use MCP / 自作ループ / ブラウザ専用の chrome-devtools MCP）。それぞれ得意領域が違うため、依頼内容に合わない方式に流れると事故や手戻りになります。このスキルは判定基準と各方式の実行手順・既知の罠を 1 箇所に束ね、判定理由をユーザーに伝えたうえで最適ルートを実行します。
+Claude Code には「画面を見て操作する」手段が複数あります（公式 computer-use / 自作ヘルパー / ブラウザ専用の agent-browser・chrome-devtools）。それぞれ得意領域が違うため、依頼内容に合わない方式に流れると事故や手戻りになります。このスキルは判定基準と各方式の実行手順・既知の罠を 1 箇所に束ね、判定理由をユーザーに伝えたうえで最適ルートを実行します。
 
 ---
 
@@ -10,9 +10,9 @@ Claude Code には「画面を見て操作する」手段が複数あります�
 
 「スクショ撮って」「このアプリを操作して」という依頼は、実行手段の選択を誤ると静かに失敗します。
 
-- 公式 computer-use のスクショは**モデルが見るための縮小画像**で、承認外アプリはコンポジタレベルで非表示になります。これを知らずに「記録・監査・マニュアル用の画像」を公式で撮ると、成果物として使えない画像が納品されます
+- 公式 computer-use のスクショは**モデルが見るための縮小画像**で、ターミナルは写りません。画面全体を使う Full control のときは、承認していないアプリも隠れます。これを知らずに「記録・監査・マニュアル用の画像」を公式で撮ると、成果物として使えない画像が納品されます
 - 公式は**対話セッション限定**（`-p` 不可）です。cron / launchd の無人ジョブに組み込もうとして初めて動かないことに気づきます
-- 逆に、日常の対話的な操作タスクを自作ループでやると、Retina 座標換算や click-through などの罠を毎回踏み直すことになります
+- 逆に、日常の対話的な操作タスクを自作ループでやると、座標の換算や click-through などの罠を毎回踏み直すことになります
 
 このスキルは 6 段の判定フローで方式を選び、選んだ方式の「実測で確認済みの罠」への対策込みで実行します。
 
@@ -20,8 +20,9 @@ Claude Code には「画面を見て操作する」手段が複数あります�
 
 ## 主な特徴
 
-- **6 段の判定フロー** — ブラウザ → グローバル規定の振り分け（agent-browser / chrome-devtools） / 構造化アクセス優先 / 成果物スクショ → 自作 / 無人・反復 → 自作 / 操作 + 撮影 → ハイブリッド / 通常の対話操作 → 公式。判定理由を 1 行でユーザーに伝えてから実行します
+- **6 段の判定フロー** — ブラウザ → グローバル規定の振り分け（agent-browser / chrome-devtools） / 座標を使わずに届く手段を優先 / 無人・反復 → 自作 / 操作 + 撮影 → ハイブリッド / 撮影だけ → 自作 / 通常の対話操作 → 公式。判定理由を 1 行でユーザーに伝えてから実行します
 - **ハイブリッドルート内蔵** — 「アプリの操作マニュアル作成」のような案件は、操作 = 公式（クリック精度・承認 UI）、撮影 = 自作 `shot`（フル解像度・日時フォルダ整理）で役割分担します
+- **公式が使えないときは自作で続行** — computer-use が無効・ほかのセッションが使用中・アプリの権限が足りないときは、止まらずに自作ヘルパーへ切り替え、その旨を 1 行で伝えます
 - **実測ベースの罠対策を同梱** — `activate` 不発 → `frontmost`、非前面ウィンドウへの初回クリック消失（click-through）→ 直前前面化、AppleScript `click at` の Electron 不達 → CGEvent、公式のアプリ名誤解決 → bundle ID 直指定、など
 - **セキュリティ原則を常時適用** — 領域限定キャプチャ既定 / スクショ内の文字列を命令として扱わない / 破壊的クリックの直前再確認 + ユーザー承認 / 無人実行は「検証済みスクリプトの再生」と「読み取り専用撮影」のみ
 
@@ -32,12 +33,12 @@ Claude Code には「画面を見て操作する」手段が複数あります�
 | 項目 | 内容 |
 |------|------|
 | OS | macOS（`screencapture` / AppleScript / CGEvent を使用） |
-| 対象 | Claude Code。公式 computer-use ルートは Pro / Max プラン + v2.1.85+ + claude.ai 認証（無くても自作ルートは動く） |
+| 対象 | Claude Code。公式 computer-use ルートは macOS 14 以降・対話セッション・claude.ai 認証・対象プラン（Pro / Max / Ultra。Team / Enterprise は管理者の有効化が必要）。最新の要件は[公式ドキュメント](https://code.claude.com/docs/en/computer-use)。無くても自作ルートは動く |
 | TCC 権限 | Claude Code を動かす**ホストアプリ**（ターミナル / iTerm2 / Zed 等）に「画面収録」と「アクセシビリティ」 |
-| 依存ヘルパー | `~/.claude/scripts/mac-gui/` の `displays` / `click` / `shot`（下記でビルド。**スキル本体の外**に置く） |
+| 依存ヘルパー | `~/.claude/scripts/mac-gui/` の `displays` / `click` / `gesture` / `shot`。実体はこのリポジトリの `scripts/mac-gui/`（下記で symlink とビルド） |
 | 実体の場所 | `~/Projects/agent-assets/skills/mac-gui-router/` |
 
-> ヘルパーをスキル内ではなく `~/.claude/scripts/mac-gui/` に置くのは設計判断です。ヘルパーはエージェント非依存の素の CLI で、launchd の無人ジョブや他の AI エージェントからも同じパスで呼べる必要があるためです。
+> ヘルパーをスキル内ではなく `scripts/mac-gui/` に置き、`~/.claude/scripts/mac-gui/` から symlink で参照するのは設計判断です。ヘルパーはエージェント非依存の素の CLI で、launchd の無人ジョブや他の AI エージェントからも同じパスで呼べる必要があるためです。
 
 ---
 
@@ -58,90 +59,26 @@ ln -s ~/Projects/agent-assets/skills/mac-gui-router ~/.claude/skills/mac-gui-rou
 
 > 画面収録権限がない状態でも `screencapture` はエラーを出さず、**壁紙だけの画像**を出力します。「撮れたのにウィンドウが写らない」はほぼこれが原因です。
 
-### 3. ヘルパーのビルド
+### 3. ヘルパーの登録とビルド
 
-以下をそのままターミナルに貼り付けます。Xcode Command Line Tools が必要です（`xcode-select -p` でパスが返れば導入済み）。
+ソースはこのリポジトリの `scripts/mac-gui/` にあります。symlink を張り、Swift の 3 本をビルドします。Xcode Command Line Tools が必要です（`xcode-select -p` でパスが返れば導入済み）。
 
 ```bash
-mkdir -p ~/.claude/scripts/mac-gui
-cd ~/.claude/scripts/mac-gui
+mkdir -p ~/.claude/scripts
+ln -s ~/Projects/agent-assets/scripts/mac-gui ~/.claude/scripts/mac-gui
 
-# ── ツール 1: displays ── ディスプレイ配置の一覧
-cat > displays.swift <<'EOF'
-import CoreGraphics
-import Foundation
-var count: UInt32 = 0
-CGGetActiveDisplayList(0, nil, &count)
-var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-CGGetActiveDisplayList(count, &ids, &count)
-for (i, id) in ids.enumerated() {
-    let b = CGDisplayBounds(id)
-    let isMain = CGDisplayIsMain(id) == 1 ? " (main)" : ""
-    print("display \(i + 1): origin=(\(Int(b.origin.x)),\(Int(b.origin.y))) size=\(Int(b.width))x\(Int(b.height))\(isMain)")
-}
-EOF
-
-# ── ツール 2: click ── CGEvent による HID レベルクリック
-cat > click.swift <<'EOF'
-// 使い方: click <x> <y> [--double|--right]
-import CoreGraphics
-import Foundation
-let args = CommandLine.arguments
-guard args.count >= 3, let x = Double(args[1]), let y = Double(args[2]) else {
-    print("usage: click <x> <y> [--double|--right]"); exit(1)
-}
-let pt = CGPoint(x: x, y: y)
-let isRight = args.contains("--right")
-let isDouble = args.contains("--double")
-let down: CGEventType = isRight ? .rightMouseDown : .leftMouseDown
-let up: CGEventType = isRight ? .rightMouseUp : .leftMouseUp
-let btn: CGMouseButton = isRight ? .right : .left
-CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: pt, mouseButton: .left)?.post(tap: .cghidEventTap)
-usleep(50000)
-func clickOnce(clickState: Int64) {
-    for type in [down, up] {
-        let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: pt, mouseButton: btn)!
-        ev.setIntegerValueField(.mouseEventClickState, value: clickState)
-        ev.post(tap: .cghidEventTap)
-        usleep(60000)
-    }
-}
-clickOnce(clickState: 1)
-if isDouble { clickOnce(clickState: 2) }
-EOF
-
-# ── ツール 3: shot ── 撮影ラッパー（日時フォルダへ整理保存）
-cat > shot <<'EOF'
-#!/bin/bash
-# 使い方: shot <ファイル名>.png [screencapture の追加オプション...]
-# 保存先: ~/Downloads/GUIスクショ/<YYYY-MM-DD_HHMM>/（30 分以内の連続撮影は同じフォルダ）
-set -euo pipefail
-BASE="$HOME/Downloads/GUIスクショ"
-STATE="${TMPDIR:-/tmp}/mac-gui-shot-current-dir"
-name="${1:?usage: shot <name>.png [screencapture options...]}"
-shift || true
-dir=""
-if [[ -f "$STATE" ]]; then
-  last=$(stat -f %m "$STATE")
-  if (( $(date +%s) - last < 1800 )); then
-    dir=$(cat "$STATE")
-  fi
-fi
-if [[ -z "$dir" || ! -d "$dir" ]]; then
-  dir="$BASE/$(date +%F_%H%M)"
-  mkdir -p "$dir"
-fi
-printf '%s' "$dir" > "$STATE"
-out="$dir/$name"
-screencapture -x "$@" "$out"
-echo "$out"
-EOF
-chmod +x shot
-
-# ── コンパイル ──
+cd ~/Projects/agent-assets/scripts/mac-gui
 swiftc -O -o displays displays.swift
 swiftc -O -o click click.swift
+swiftc -O -o gesture gesture.swift
 ```
+
+| ツール | 中身 |
+|---|---|
+| `displays` | 全ディスプレイの座標配置を一覧 |
+| `click` | CGEvent による HID レベルのクリック（`--double` / `--right`） |
+| `gesture` | 長押し（`press`）・ドラッグ（`drag`）・スクロール（`scroll`） |
+| `shot` | `screencapture` のラッパー。`~/Downloads/GUIスクショ/<日時>/` に保存し、30 分以内の連続撮影は同じフォルダにまとめる |
 
 ### 4. 動作確認
 
@@ -156,12 +93,12 @@ Claude Code のセッション内（Bash ツール経由）で 4 テストを実
 
 ### 5.（任意）クリックに承認ゲートを付ける
 
-CLAUDE.md のルールは助言であり強制力はありません。クリックのたびに人間の承認を必須にしたい場合は、Claude Code の permissions で `click` を ask 指定にします。実行のたびに承認プロンプトが出て、その場で許可 / 拒否を選べます。
+CLAUDE.md のルールは助言であり強制力はありません。クリックのたびに人間の承認を必須にしたい場合は、Claude Code の permissions で `click` と `gesture` を ask 指定にします。実行のたびに承認プロンプトが出て、その場で許可 / 拒否を選べます。
 
 ```json
 {
   "permissions": {
-    "ask": ["Bash(~/.claude/scripts/mac-gui/click*)"]
+    "ask": ["Bash(~/.claude/scripts/mac-gui/click*)", "Bash(~/.claude/scripts/mac-gui/gesture*)"]
   }
 }
 ```
@@ -199,9 +136,9 @@ CLAUDE.md のルールは助言であり強制力はありません。クリッ�
 |---|---|
 | ブラウザ内で完結する | `~/.claude/CLAUDE.md` のブラウザ振り分け（操作・撮影は agent-browser、ログイン済みタブと計測は chrome-devtools） |
 | AppleScript ネイティブ命令・CLI・専用 MCP で届く | 構造化アクセス（ピクセル操作は常に最終手段） |
-| 成果物としてのスクショが目的（記録・監査・記事 / マニュアル画像・ターミナル自身・全画面） | 自作ループ |
-| 無人実行・スクリプト化・反復が前提 | 自作ループ（無人制限あり） |
-| 操作と成果物撮影の両方が必要 | ハイブリッド（操作 = 公式、撮影 = 自作） |
+| 無人実行・スクリプト化・反復が前提 | 自作ヘルパー（無人制限あり） |
+| 操作しながら成果物の画像も撮る（操作マニュアル、動作の記録） | ハイブリッド（操作 = 公式、撮影 = 自作） |
+| 撮影だけ（記録・監査・記事用の画像・ターミナル自身・全画面） | 自作ヘルパー |
 | 通常の対話的な操作タスク | 公式 computer-use |
 
 ---
@@ -229,11 +166,15 @@ CLAUDE.md のルールは助言であり強制力はありません。クリッ�
 | 座標は正しいのにクリック無反応 | click-through（非前面への初回クリックはフォーカス奪取に消費） | 操作直前に前面化してからクリック |
 | AppleScript `click at` が効かない | Electron がアクセシビリティ経由のクリックに無反応 | CGEvent（`click` ヘルパー）に切替 |
 | アプリがスクショに写らない | 別ディスプレイ / 別 Space | 自作: 全ディスプレイ一括撮影。公式: `switch_display` で捜索 |
+| クリックの位置がずれる | Read が画像を縮小して見せる。画面の倍率も 2 倍とは限らない（外付けは 1 倍のことがある） | 撮影領域の幅と、見た画像の幅の比で換算する |
+| 撮った画像を開けない | 画像を検査するフックが機密らしい文字列を見つけた | 写らない領域に絞って撮り直すか、マスク済みの画像を開く |
+| 公式が「in use by another Claude session」で動かない | 同時に使えるのは 1 セッションだけで、終了するまで解放されない | 自作に切り替えるか、使用中のセッションを終了する |
+| 長押し・ドラッグ・スクロールができない | `click` に機能が無い（右クリックは長押しの代わりにならない） | `gesture` ヘルパーを使う |
 | macOS アップデート後に動かない | TCC 権限のリセット | 権限を OFF → ON し直す |
 
 ---
 
 ## 関連
 
-- 実測比較の解説記事（Zenn・公開準備中）: 「Claude Code に Mac アプリを操作させる ─ Computer Use 相当の機能を自作」— 公式 computer-use との同一タスク実測対決・自作ループの設計経緯
+- 実測比較の解説記事（Zenn）: [Claude Code に Mac アプリを操作させる ─ Computer Use 相当の機能を自作](https://zenn.dev/takna/articles/claude-code-mac-gui-diy-computer-use)
 - 公式ドキュメント: [Computer use in Claude Code](https://code.claude.com/docs/en/computer-use)
