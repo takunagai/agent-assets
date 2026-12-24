@@ -119,7 +119,7 @@ Astroは「Islands Architecture」を採用し、ページの大部分を静的H
 
 **サーバーサイドでの遅延レンダリング**
 
-> **Astro 6 で安定版になりました（v7 でも stable）。** 実験的フラグなしで使用可能です。
+> **Astro 5.0 で安定版になりました（v7 でも stable）。** 実験的フラグなしで使用可能です。
 
 ```astro
 <UserAvatar server:defer />

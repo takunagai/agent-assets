@@ -2,7 +2,7 @@
 
 Astro 7 における SEO、アクセシビリティ（a11y）、セキュリティのベストプラクティス。組み込み CSP 機能（`security.csp`）と Cloudflare 連携を解説。
 
-> **対応バージョン**: Astro 7+, @astrojs/cloudflare v14+
+> **対応バージョン**: Astro 7+, @astrojs/cloudflare v15（v14 は動くが、移行を勧める）
 
 ---
 
@@ -261,22 +261,27 @@ const safeHtml = DOMPurify.sanitize(rawHtml);
 
 ```astro
 ---
-// SAFE: サーバーサイドで使用
-const apiKey = import.meta.env.SECRET_API_KEY;
-const data = await fetchWithAuth(apiKey);
+import { API_TOKEN } from 'astro:env/server'; // 実行時に読む。ビルド出力に値が残らない
+const data = await fetchWithAuth(API_TOKEN);
+const secret = import.meta.env.SECRET_API_KEY; // Warning: 値がサーバー側のビルド出力に埋め込まれる
 ---
 
-<!-- DANGER: クライアントに露出 -->
-<script>
-  // NG: 機密情報がクライアントに漏洩
-  const key = "{import.meta.env.SECRET_API_KEY}";
-</script>
+<!-- Critical: サーバーの値が HTML に出る 3 つの形 -->
+<script define:vars={{ secret }}>/* ... */</script>
+<div data-key={secret}></div>
+<Widget client:load apiKey={secret} />
 
-<!-- SAFE: 公開用の環境変数 -->
+<!-- 公開してよい値は、処理される script の中で直接読む -->
 <script>
-  const analyticsId = "{import.meta.env.PUBLIC_ANALYTICS_ID}";
+  const analyticsId = import.meta.env.PUBLIC_ANALYTICS_ID;
 </script>
 ```
+
+**検出対象:**
+- 秘密の値を、`define:vars`・`data-*` などの属性・`client:*` の付いたコンポーネントの props・`set:html` に渡している（Critical）
+- 秘密を `import.meta.env` で読んでいる（Warning。`astro:env/server` か `cloudflare:workers` の `env` へ）
+
+`<script>` の中の波括弧は式として評価されないので、frontmatter の値を波括弧で埋め込もうとしても入らない（漏れもしないが、動かない）。サーバーの値を渡す方法は[公式ガイド](https://docs.astro.build/en/guides/client-side-scripts/#pass-frontmatter-variables-to-scripts)。`astro:env/server` の名前付き import は、`astro.config` の `env.schema` に定義が要る。
 
 **命名規則:**
 - `SECRET_*` または プレフィックスなし → サーバーのみ
@@ -295,18 +300,22 @@ import { defineConfig } from 'astro/config';
 export default defineConfig({
   security: {
     csp: {
+      // script-src / style-src はここに書けない（設定エラーになる）
       directives: [
         "default-src 'self'",
-        "script-src 'self'",
-        "style-src 'self' 'unsafe-inline'",
         "img-src 'self' https://cdn.example.com",
         "font-src 'self' https://fonts.gstatic.com",
         "connect-src 'self' https://api.example.com",
       ],
+      // インラインのハッシュは自動で足される
+      scriptDirective: { resources: ["'self'"] },
+      styleDirective: { resources: ["'self'"] },
     },
   },
 });
 ```
+
+`resources` を書くと既定の値が置き換わるので、`'self'` も自分で入れる（[設定リファレンス](https://docs.astro.build/en/reference/configuration-reference/#securitycsp)）。`'unsafe-inline'` を入れたディレクティブでは、astro はハッシュを出さない。安全性は `'unsafe-inline'` の水準に下がる。
 
 #### ハッシュ自動生成
 
@@ -336,10 +345,10 @@ export default defineConfig({
   security: {
     csp: {
       scriptDirective: {
-        resources: [{ resource: 'https://cdn.example.com', kind: 'element' }],
+        resources: ["'self'", { resource: 'https://cdn.example.com', kind: 'element' }],
       },
       styleDirective: {
-        resources: [{ resource: "'unsafe-inline'", kind: 'attribute' }],
+        resources: ["'self'", { resource: "'unsafe-inline'", kind: 'attribute' }],
       },
     },
   },
@@ -355,17 +364,18 @@ export default defineConfig({
 import cloudflare from '@astrojs/cloudflare';
 
 export default defineConfig({
-  output: 'server',
   adapter: cloudflare(),
   security: {
     csp: {
+      // script-src / style-src はここに書けない（設定エラーになる）
       directives: [
         "default-src 'self'",
-        "script-src 'self'",
-        "style-src 'self' 'unsafe-inline'",
-        // Cloudflare Analytics
-        "connect-src 'self' https://cloudflareinsights.com",
+        "img-src 'self' https://cdn.example.com",
+        "connect-src 'self' https://cloudflareinsights.com", // Cloudflare Web Analytics を手動で埋め込むとき
       ],
+      // インラインのハッシュは自動で足される
+      scriptDirective: { resources: ["'self'", 'https://static.cloudflareinsights.com'] },
+      styleDirective: { resources: ["'self'"] },
     },
   },
 });
@@ -432,12 +442,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // セキュリティヘッダー
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'DENY');
-  response.headers.set('X-XSS-Protection', '1; mode=block');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
 
   return response;
 });
 ```
+
+middleware のヘッダーは、事前生成したページには付かない。静的アセットは `public/_headers` で設定する。
 
 ---
 

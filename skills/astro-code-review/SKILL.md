@@ -1,8 +1,8 @@
 ---
 name: astro-code-review
-version: "3.1.0"
+version: "3.2.0"
 astro: "^7.0.0"
-cloudflare: "@astrojs/cloudflare ^14.0.0"
+cloudflare: "@astrojs/cloudflare ^15.0.0"
 description: "Astro 7+ コードレビュースキル。Astroプロジェクト（Cloudflare Workers デプロイ対応）のコードを体系的にレビューし、ベストプラクティス違反・パフォーマンス問題・アクセシビリティ欠陥・型安全性の欠如・レガシー API（Astro 5/6 時代の削除済みパターン）・Astro 7 移行問題（Rust コンパイラの HTML 厳格化・Sätteri・src/fetch.ts 予約名）・依存のセキュリティ勧告（astro / sharp の版）を検出して改善提案を行う。『Astroのコードをレビューして』『このAstroコンポーネントをチェックして』『Astroプロジェクトの品質を確認して』『Astro review』などのリクエストで発動。"
 ---
 
@@ -16,12 +16,13 @@ description: "Astro 7+ コードレビュースキル。Astroプロジェクト�
 
 | 項目 | バージョン |
 |------|-----------|
-| Astro | 7.0.0 以上（GA）。7.2.8 未満は GHSA-26w7-cxv4-gfx2 のため Critical |
-| Node.js | 22.12.0 以上（`astro@7` の engines は `>=22.12.0`。奇数メジャー非対応） |
+| Astro | 7 系（確認時の最新は 7.5.3）。7.2.8 未満は Critical、7.4.7 未満は Warning（既知の勧告。観点 13） |
+| Node.js | astro の解決版の engines に合わせる（7.4.2 以降は `>=22.23.4`、7.4.0〜7.4.1 は `>=22.22.0`、7.3 系までは `>=22.12.0`） |
 | デプロイ先 | Cloudflare Workers（static assets 付き。Pages は非対応） |
-| アダプター | @astrojs/cloudflare v14+ |
-| wrangler | ^4.83.0 以上（adapter v14 の peer 要件） |
-| Zod | 4.x（`import { z } from 'astro/zod'`。v7 で変更なし） |
+| アダプター | @astrojs/cloudflare v15 が基準（`astro ^7.5.0`、設定は `cloudflare.config.ts`、CLI は `cf`）。v14（`wrangler ^4.125.0`）のプロジェクトも検査し、v15 への移行を Warning で勧める |
+| Zod | 4.x（`import { z } from 'astro/zod'`） |
+
+版は 2026-12-24 に `npm view` で確認。
 
 ## 目的
 
@@ -76,13 +77,16 @@ description: "Astro 7+ コードレビュースキル。Astroプロジェクト�
 - `set:html` での未サニタイズデータ使用
 - `alt` 属性の欠如
 - `<html lang>` の欠如
-- `getEntry()` / `getCollection()` の null チェック欠如
-- クライアントへの機密情報漏洩
+- `getEntry()` の戻り値の undefined チェック欠如
+- クライアントへの機密情報漏洩（秘密の値を `define:vars`・属性・`client:*` の props・`set:html` に渡す）
+- `security.csp.directives` に `script-src` / `style-src`（`-elem` / `-attr` を含む）がある（設定エラーで起動もビルドもできない）
 - **[Legacy]** `Astro.glob()` の使用
 - **[Legacy]** `<ViewTransitions />` の使用
-- **[Astro 7]** 未クローズタグ・不正ネスト（Rust コンパイラでビルド不能）
+- **[Legacy]** `src/content/config.ts`（旧パス）/ `entry.render()` の使用
+- **[Astro 7]** 未クローズタグ（Rust コンパイラでビルド不能）
 - **[Cloudflare]** `Astro.locals.runtime` の使用
-- **[Cloudflare]** Node.js 専用API の使用
+- **[Cloudflare]** Workers で動かない Node.js の API の呼び出し（観点 12 の判定による。`node:path` や `node:crypto` は対象外）
+- **[Cloudflare]** v15 で Wrangler の設定ファイルだけがあり、`cloudflare.config.ts` が無い（ビルドが失敗する）
 - **[Deps]** lockfile で解決された astro が 7.2.8 未満（GHSA-26w7-cxv4-gfx2 ─ AVIF 画像最適化経由の RCE）
 
 ### Warning（改善推奨）
@@ -91,14 +95,21 @@ description: "Astro 7+ コードレビュースキル。Astroプロジェクト�
 - `<Image />` コンポーネント未使用
 - `<title>` / `<meta description>` の欠如
 - エラーハンドリングの不足
+- 秘密を `import.meta.env` で読んでいる（値がサーバー側のビルド出力に埋め込まれる）
 - **[Legacy]** legacy Content Collections API の使用
 - **[Legacy]** `import { z } from 'astro:content'`
+- **[Astro 7]** 不正ネスト（`<p>` 内の `<div>` 等。そのまま出力され、表示が崩れることがある）
 - **[Astro 7]** `markdown.remarkPlugins` / `rehypePlugins` / `remarkRehype` 使用（7.0 から非推奨。警告は出るが動く。`@astrojs/markdown-remark` が必須）
 - **[Astro 7]** `src/fetch.ts` の予約名衝突
 - **[Astro 7]** `getContainerRenderer` の旧 import 経路 / `@astrojs/db` / `astro:transitions` 内部 API
-- **[Cloudflare]** `platformProxy` の残骸・`main` 旧値・`.assetsignore` の残骸
+- **[Cloudflare]** オンデマンド描画を使うのに、アダプターが未設定か v13 以前
+- **[Cloudflare]** アダプターの解決版が v14（v15 への移行を優先して勧める）
+- **[Cloudflare]** `platformProxy` の残骸・`main` 旧値・`.assetsignore` の残骸・v15 での Wrangler の設定の残り（観点 12）
+- **[Cloudflare]** v15 の設定の不備（古い `compatibilityDate`、`configPath`、`.gitignore` に `.cloudflare/` が無い）
 - **[Cloudflare]** `prerender` 設定の最適化不足
-- **[Deps]** package.json の `sharp` 直接依存が 0.35.4 未満を許す範囲
+- **[Deps]** lockfile の astro が既知の勧告に当たる（7.2.8 以上 7.4.7 未満。観点 13 の表）
+- **[Deps]** lockfile の `sharp` の解決版（直接・間接）が 0.35.5 未満
+- **[Deps]** TypeScript 7 系で `astro check` を使っている / Node の版の指定が astro の要件を下回る
 - **[Deps]** `@astrojs/markdown-remark` の版が astro の解決版の peer 要件を満たさない（astro の更新を勧めるなら更新先の版と比べる）
 
 ### Info（ベストプラクティス提案）
@@ -124,7 +135,15 @@ description: "Astro 7+ コードレビュースキル。Astroプロジェクト�
 パス: 指定されたディレクトリ、または カレントディレクトリ
 ```
 
-**依存ファイル（観点 13 用）:** `.astro` に加えて、プロジェクトルートの `package.json` と lockfile（`pnpm-lock.yaml` / `package-lock.json` / `yarn.lock`）を Read し、[Deps] の判定に使う。版は lockfile の解決版で判定する（package.json の `^7.0.0` のような範囲指定では判定しない）。lockfile が無ければ [Deps] の版判定は「判定不能」と書き、`pnpm audit`（npm なら `npm audit`）の実行を促す
+**設定とサーバー側のコード（観点 5・8・10〜12 用）:** 引数でファイルを 1 つだけ指定されたとき以外は、次も対象にする。無いものは飛ばす。
+- `astro.config.*`、`src/content.config.ts`、`src/live.config.ts`、`src/content/config.ts`（旧）
+- `cloudflare.config.ts`、`wrangler.json` / `wrangler.jsonc` / `wrangler.toml`、`public/.assetsignore`、`.gitignore`
+- `src/middleware.ts`、`src/fetch.ts`、`src/actions/`、`src/pages/` 配下の `.ts` / `.js`
+- `.github/workflows/`（デプロイのコマンドと Node の版）、`.nvmrc`、`.node-version`
+
+`.env*`・`.dev.vars*` と秘密のファイルは開かない。変数名は、コードと設定の参照から読み取る。
+
+**依存ファイル（観点 13 用）:** `.astro` に加えて、プロジェクトルートの `package.json` と lockfile（`pnpm-lock.yaml` / `package-lock.json` / `yarn.lock`）を Read し、[Deps] の判定に使う。版は lockfile の解決版で判定する（package.json の `^7.0.0` のような範囲指定では判定しない）。lockfile が無ければ [Deps] の版判定は「判定不能」と書き（メジャー版だけで決まる TypeScript 7 の項目は観点 13 の規則に従う）、`pnpm audit`（npm なら `npm audit`）の実行を促す
 
 **判断ロジック:**
 - 引数がファイルパス（`.astro`で終わる）→ そのファイルのみ対象
@@ -140,19 +159,23 @@ description: "Astro 7+ コードレビュースキル。Astroプロジェクト�
 
 ### Step 2: 静的解析【並列実行可】
 
-各`.astro`ファイルに対し、以下のチェック項目を検査:
+各`.astro`ファイルと、Step 1 の設定・サーバー側のコードに対し、以下のチェック項目を検査:
 
 #### Critical チェック（必須）
 - [ ] `set:html` に未サニタイズのユーザー入力がないか
 - [ ] `<img>` タグに `alt` 属性があるか
 - [ ] `<html>` タグに `lang` 属性があるか
-- [ ] `getEntry()` / `getCollection()` の戻り値に null チェックがあるか
-- [ ] `SECRET_*` 環境変数がクライアントスクリプト内で使用されていないか
+- [ ] `getEntry()` の戻り値に undefined のチェックがあるか
+- [ ] 秘密の値がクライアントへ渡っていないか（`define:vars`・属性・`client:*` の props・`set:html`）
+- [ ] `security.csp.directives` に `script-src` / `style-src`（`-elem` / `-attr` を含む）が入っていないか
 - [ ] **[Legacy]** `Astro.glob()` が使用されていないか
 - [ ] **[Legacy]** `<ViewTransitions />` が使用されていないか
-- [ ] **[Astro 7]** 未クローズタグ・不正ネスト（`<p>` 内 `<div>` 等）がないか（v7 Rust コンパイラでビルド不能）
+- [ ] **[Legacy]** `src/content/config.ts` ではなく `src/content.config.ts` を使用しているか
+- [ ] **[Legacy]** `entry.render()` ではなく `render(entry)` を使用しているか
+- [ ] **[Astro 7]** 未クローズタグがないか（v7 Rust コンパイラでビルド不能）
 - [ ] **[Cloudflare]** `Astro.locals.runtime` が使用されていないか
-- [ ] **[Cloudflare]** `fs`, `path`, `child_process` 等の Node.js 専用API が使用されていないか
+- [ ] **[Cloudflare]** Workers で動かない Node.js の API を呼んでいないか（観点 12 の判定による。`node:path` や `node:crypto` は対象外）
+- [ ] **[Cloudflare]** v15 で、Wrangler の設定ファイルだけがあり `cloudflare.config.ts` が無い状態でないか
 - [ ] **[Deps]** lockfile で解決された astro が 7.2.8 以上か（未満なら GHSA-26w7-cxv4-gfx2。根拠に解決版を書く。lockfile が無ければ「判定不能」として audit を促す）
 
 #### Warning チェック
@@ -161,16 +184,25 @@ description: "Astro 7+ コードレビュースキル。Astroプロジェクト�
 - [ ] `<img>` の代わりに `<Image />` コンポーネントを使用しているか
 - [ ] `<title>` と `<meta name="description">` が存在するか（ページファイルのみ）
 - [ ] `getEntry()` の結果に対する 404 リダイレクト処理があるか
-- [ ] **[Legacy]** `src/content/config.ts` ではなく `src/content.config.ts` を使用しているか
+- [ ] 秘密を `import.meta.env` で読んでいないか（`astro:env/server` か `cloudflare:workers` の `env` へ）
+- [ ] **[Astro 7]** 不正ネスト（`<p>` 内 `<div>` 等）がないか（そのまま出力され、表示が崩れることがある）
 - [ ] **[Legacy]** `type: 'content'` / `type: 'data'` が使用されていないか
 - [ ] **[Legacy]** `entry.slug` ではなく `entry.id` を使用しているか
-- [ ] **[Legacy]** `entry.render()` ではなく `render(entry)` を使用しているか
 - [ ] **[Legacy]** `import { z } from 'astro/zod'` を使用しているか（`astro:content` からの z import は不可）
 - [ ] **[Astro 7]** `astro.config` の `markdown.remarkPlugins` / `rehypePlugins` / `remarkRehype`（7.0 から非推奨）が `markdown.processor: unified({...})` へ移行済みか、または Sätteri へ移行済みか
 - [ ] **[Astro 7]** `src/fetch.ts` が advanced routing 目的か（意図しない予約名衝突がないか）
 - [ ] **[Astro 7]** `@astrojs/db` / `astro:db`・`astro:transitions` 内部 API・旧 `getContainerRenderer` import が残っていないか
-- [ ] **[Cloudflare]** `platformProxy` の残骸・`main` 旧値（`dist/_worker.js/index.js`）・`public/.assetsignore` の残骸がないか
-- [ ] **[Deps]** package.json の `sharp` 直接依存が 0.35.4 未満を許す範囲になっていないか（コードが `sharp` を直接 import していないかも grep で確認）
+- [ ] **[Cloudflare]** オンデマンド描画を使うのに、アダプターが未設定か v13 以前でないか（全ページ静的なら指摘しない）
+- [ ] **[Cloudflare]** アダプターの解決版が v14 でないか（v14 なら v15 への移行を優先して勧める。1 件だけ出す）
+- [ ] **[Cloudflare]** `platformProxy` の残骸・`main` 旧値（`dist/_worker.js/index.js`。v14）・`public/.assetsignore` の残骸がないか
+- [ ] **[Cloudflare]** v15 で、Wrangler の設定の残り（並んで残る設定ファイル、scripts や CI の `wrangler deploy` / `wrangler types` / `CLOUDFLARE_ENV`）がないか
+- [ ] **[Cloudflare]** v15 で、`compatibilityDate` が `2026-08-04` 以降か / `configPath` を渡していないか / `.gitignore` に `.cloudflare/` があるか
+- [ ] **[Cloudflare]** `compatibilityDate` が `2026-08-04` より前で Node.js の API を使うのに、`nodejs_compat` が無い状態でないか
+- [ ] **[Cloudflare]** 静的にできるページが `prerender = false` になっていないか（`output: 'server'` なら静的なページに `prerender = true` があるか）
+- [ ] **[Deps]** lockfile の astro が観点 13 の勧告の表に当たらないか（7.2.8 以上の分。1 件にまとめる）
+- [ ] **[Deps]** lockfile の `sharp` の解決版（直接・間接）が 0.35.5 以上か（直接依存なら、コードが `sharp` を import しているかも grep で確認）
+- [ ] **[Deps]** TypeScript 7 系で `astro check` / `@astrojs/check` を使っていないか
+- [ ] **[Deps]** `.nvmrc`・`.node-version`・`engines`・CI の Node の版が astro の要件を満たすか
 - [ ] **[Deps]** `@astrojs/markdown-remark` の版が astro の解決版の peer 要件を満たすか（astro 7.2.8 以前はパッチ版まで完全一致の指定、7.2.10 以降は `^7.3.0`。上の astro 7.2.8 未満の項目で astro の更新を勧めるときは、更新先の版と比べる）
 
 #### Info チェック
@@ -180,7 +212,6 @@ description: "Astro 7+ コードレビュースキル。Astroプロジェクト�
 - [ ] 名前付きスロット `<slot name="...">` を活用しているか
 - [ ] **[Astro 7]** `compressHTML` 既定変更（`'jsx'`）でインラインレイアウトに表示差が出ていないか / Vite 固有プラグインが Vite 8 対応か
 - [ ] **[Cloudflare]** CSP が `security.csp` で有効化されているか（stable）
-- [ ] **[Cloudflare]** 静的ページに `export const prerender = true` が設定されているか
 - [ ] **[Deps]** Starlight を使っているなら、その peer（`astro` の範囲）を lockfile の astro 解決版が満たすか
 
 ---
@@ -328,6 +359,7 @@ description: "Astro 7+ コードレビュースキル。Astroプロジェクト�
 - [Route Caching](https://docs.astro.build/en/guides/caching/)
 - [Cloudflare Workers](https://developers.cloudflare.com/workers/)
 - [Wrangler Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/)
+- [cloudflare.config.ts](https://developers.cloudflare.com/cf/projects/cloudflare-config/)
 
 ---
 
@@ -390,7 +422,7 @@ description: "Astro 7+ コードレビュースキル。Astroプロジェクト�
 - `references/image-optimization.md` - 画像最適化・`<Image />`コンポーネント
 - `references/data-fetching.md` - データ取得・エラーハンドリング
 - `references/seo-a11y-security.md` - SEO/アクセシビリティ/セキュリティ
-- `references/cloudflare-deployment.md` - Cloudflare Workers デプロイ・bindings・v14 移行検出
+- `references/cloudflare-deployment.md` - Cloudflare Workers デプロイ・bindings・`cloudflare.config.ts`（v15）
 - `references/review-criteria.md` - 観点 1〜9 の検出対象・修正例（レビュー時に Read）
 - `references/migration-checks.md` - 観点 10〜13 レガシー / Astro 7 / Cloudflare / 依存・セキュリティ勧告の検出（レビュー時に Read）
 - **CI/CD に組み込むとき**: [references/ci-cd-integration.md](references/ci-cd-integration.md) を Read（GitHub Actions / pre-commit の雛形をコピーして使う）

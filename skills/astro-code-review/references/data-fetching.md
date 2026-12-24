@@ -2,7 +2,7 @@
 
 Astro 7 におけるデータ取得のベストプラクティス。Content Layer API と Live Collections を活用した最新パターンを解説。
 
-> **対応バージョン**: Astro 7+, @astrojs/cloudflare v14+
+> **対応バージョン**: Astro 7+, @astrojs/cloudflare v15（v14 は動くが、移行を勧める）
 
 ---
 
@@ -161,8 +161,8 @@ if (!post) {
 const post = await getEntry('blog', slug);
 
 if (!post) {
-  Astro.response.status = 404;
-  return Astro.redirect('/404', 404);
+  // URL を変えずに 404 ページを出す
+  return Astro.rewrite('/404');
 }
 ---
 ```
@@ -202,25 +202,42 @@ Live Collections は Astro 6 で**安定版**になり（5.10 で experimental �
 ### defineLiveCollection()
 
 ```typescript
-// src/content.config.ts
-import { defineCollection, defineLiveCollection } from 'astro:content';
-import { z } from 'astro/zod';
+// src/live.config.ts（ビルド時のコレクションの src/content.config.ts とは別のファイル）
+import { defineLiveCollection } from 'astro:content';
+import type { LiveLoader } from 'astro/loaders';
 
-// 外部 CMS からのライブデータ
-const products = defineLiveCollection({
-  schema: z.object({
-    id: z.string(),
-    name: z.string(),
-    price: z.number(),
-    description: z.string().optional(),
-  }),
-  load: async () => {
-    const response = await fetch('https://api.example.com/products');
-    return response.json();
-  },
-});
+interface Product { id: string; name: string; price: number }
 
-export const collections = { products };
+function productLoader(endpoint: string): LiveLoader<Product, { id: string }> {
+  return {
+    name: 'product-loader',
+    loadCollection: async () => {
+      try {
+        const res = await fetch(endpoint);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const products: Product[] = await res.json();
+        return { entries: products.map((p) => ({ id: p.id, data: p })) };
+      } catch (cause) {
+        return { error: new Error('Failed to load products', { cause }) };
+      }
+    },
+    loadEntry: async ({ filter }) => {
+      try {
+        const res = await fetch(`${endpoint}/${filter.id}`);
+        if (res.status === 404) return undefined;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const product: Product = await res.json();
+        return { id: product.id, data: product };
+      } catch (cause) {
+        return { error: new Error('Failed to load product', { cause }) };
+      }
+    },
+  };
+}
+
+export const collections = {
+  products: defineLiveCollection({ loader: productLoader('https://api.example.com/products') }),
+};
 ```
 
 ### getLiveEntry()
@@ -274,12 +291,13 @@ if (error) {
 ---
 export const prerender = false;
 
-import { getLiveEntry, LiveEntryNotFoundError } from 'astro:content';
+import { getLiveEntry } from 'astro:content';
+import { LiveEntryNotFoundError } from 'astro/content/runtime';
 
 const { entry, error } = await getLiveEntry('products', Astro.params.id);
 
 if (error) {
-  if (LiveEntryNotFoundError.is(error)) {
+  if (error instanceof LiveEntryNotFoundError) {
     console.error(`Product not found: ${error.message}`);
     Astro.response.status = 404;
   } else {
@@ -347,7 +365,8 @@ if (!result) {
 
 <article>
   <h1>{result.title}</h1>
-  <div set:html={result.content} />
+  <!-- content_html は保存時にサニタイズ済みの HTML。未サニタイズの値は set:html に渡さない -->
+  <div set:html={result.content_html} />
 </article>
 ```
 
@@ -562,8 +581,10 @@ const [posts, products] = await Promise.all([
 
 // GOOD: サーバーサイドでフェッチ
 ---
+import { API_TOKEN } from 'astro:env/server'; // astro.config の env.schema に定義が必要
+
 const data = await fetch('https://api.example.com/data', {
-  headers: { 'Authorization': `Bearer ${import.meta.env.SECRET_API_KEY}` }
+  headers: { 'Authorization': `Bearer ${API_TOKEN}` }
 }).then(r => r.json());
 ---
 <div>{JSON.stringify(data)}</div>

@@ -228,32 +228,32 @@ const { Content } = await render(post);
 **検出対象:**
 - `set:html` の安全でない使用
 - 外部データの未サニタイズ
-- 環境変数の不適切な使用
-- クライアントへの機密情報漏洩
+- 秘密の値を、`define:vars`・`data-*` などの属性・`client:*` の付いたコンポーネントの props・`set:html` に渡している（Critical）
+- 秘密を `import.meta.env` で読んでいる（Warning。`astro:env/server` か `cloudflare:workers` の `env` へ）
+- `security.csp.directives` に `script-src` / `style-src`（`-elem` / `-attr` を含む）がある → 設定エラーで起動もビルドもできない（Critical）。`scriptDirective` / `styleDirective` へ移す
 
 **危険パターン:**
 ```astro
-// DANGER: 未サニタイズの外部データ
+<!-- DANGER: 未サニタイズの外部データ -->
 <div set:html={userInput} />
-
-// DANGER: クライアント露出
-<script>
-  const apiKey = "{import.meta.env.SECRET_API_KEY}";
-</script>
 ```
 
-**安全パターン:**
+**環境変数の扱い:**
 ```astro
-// サーバーサイドのみで使用
 ---
-const secretKey = import.meta.env.SECRET_API_KEY;
-const data = await fetchWithAuth(secretKey);
+import { API_TOKEN } from 'astro:env/server'; // 実行時に読む。ビルド出力に値が残らない
+const data = await fetchWithAuth(API_TOKEN);
+const secret = import.meta.env.SECRET_API_KEY; // Warning: 値がサーバー側のビルド出力に埋め込まれる
 ---
-<div>{data.safeContent}</div>
 
-// クライアント公開用は PUBLIC_ プレフィックス
+<!-- Critical: サーバーの値が HTML に出る 3 つの形 -->
+<script define:vars={{ secret }}>/* ... */</script>
+<div data-key={secret}></div>
+<Widget client:load apiKey={secret} />
+
+<!-- 公開してよい値は、処理される script の中で直接読む -->
 <script>
-  const publicKey = "{import.meta.env.PUBLIC_ANALYTICS_ID}";
+  const analyticsId = import.meta.env.PUBLIC_ANALYTICS_ID;
 </script>
 ```
 

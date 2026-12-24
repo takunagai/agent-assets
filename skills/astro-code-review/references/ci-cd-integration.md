@@ -15,6 +15,8 @@
 
 ### GitHub Actions での使用例
 
+この雛形は変更された `.astro` の一覧を出すだけで、レビューは実行しない。
+
 ```yaml
 # .github/workflows/astro-review.yml
 name: Astro Code Review
@@ -23,17 +25,25 @@ on:
   pull_request:
     paths:
       - 'src/**/*.astro'
+      - 'astro.config.*'
+      - 'cloudflare.config.ts'
+      - 'pnpm-lock.yaml'
+      - 'package-lock.json'
+      - 'yarn.lock'
 
 jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Run Astro Code Review
-        # Claude Code CLI または MCP を使用
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # base との差分に履歴が要る
+      - name: List changed .astro files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           echo "Changed .astro files:"
-          git diff --name-only ${{ github.event.pull_request.base.sha }} | grep '\.astro$' || true
+          git diff --name-only "$BASE_SHA"...HEAD -- '*.astro'
 ```
 
 ### Pre-commit フック

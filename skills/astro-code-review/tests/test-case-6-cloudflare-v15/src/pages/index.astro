@@ -1,0 +1,31 @@
+---
+// 期待される検出は、プロジェクト直下の astro.config.mjs の先頭コメントを参照
+export const prerender = false;
+
+import { execSync } from 'node:child_process';
+import { join } from 'node:path';
+import { env } from 'cloudflare:workers';
+
+const userAgent = Astro.request.headers.get('user-agent');
+const logPath = join('logs', 'access.log');
+const revision = execSync('git rev-parse --short HEAD').toString();
+const apiToken = env.API_TOKEN;
+---
+
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>テストケース6</title>
+    <meta name="description" content="アダプター v15 の検出を確かめるページ" />
+  </head>
+  <body>
+    <main>
+      <h1>テストケース6</h1>
+      <p>{userAgent}</p>
+      <p>{logPath} / {revision}</p>
+    </main>
+    <script define:vars={{ apiToken }}>
+      console.log(apiToken);
+    </script>
+  </body>
+</html>

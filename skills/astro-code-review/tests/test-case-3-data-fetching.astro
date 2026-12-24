@@ -3,7 +3,7 @@
 // 期待される検出:
 // - [C] nullチェック欠如（post が undefined の可能性）
 // - [W] 404リダイレクト処理の追加推奨
-// - [I] render() を import { render } from 'astro:content' に変更推奨
+// - [C][Legacy] post.render() は Astro 6 で削除済み。import { render } from 'astro:content' の render(post) にする
 
 import { getEntry } from 'astro:content';
 const post = await getEntry('blog', Astro.params.slug);
