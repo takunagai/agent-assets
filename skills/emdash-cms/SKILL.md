@@ -230,7 +230,8 @@ const { entries, error, nextCursor, hasMore, cacheHint } = await getEmDashCollec
 | 別ホストからパスキーを登録できない（`Invalid origin`） | 許可するオリジンを `EMDASH_ALLOWED_ORIGINS` で渡す。`astro.config` の `allowedOrigins` は、1.8.0 でも実行時に渡らない（`buildSerializableConfig` に無い） |
 | `/_emdash` を Access で守ったら画像が出ない | `/_emdash/api/media/file/`・`/_emdash/api/search`・`/_emdash/api/comments/` 用に、Bypass のアプリケーションを別に作る（公式の Set up Access の手順 2） |
 | `sitemap-0.xml` に `/_emdash/visual-editing/comments/` が載る（`@astrojs/sitemap` + 1.8.0） | `sitemap({ filter: (page) => !new URL(page).pathname.startsWith("/_emdash/") })` で除く |
-| 新規の記事が English になる・登録済みの執筆者（byline）が選べない | Astro の `i18n` が無い。byline は記事と同じ言語のものだけが選べる。日本語だけのサイトは `i18n: { defaultLocale: "ja", locales: ["ja"] }` を足す（ローカルで確認。既存の English の記事の公開ページはそのまま表示された） |
+| 新規の記事が English になる | Astro の `i18n` が無い。日本語だけのサイトは `i18n: { defaultLocale: "ja", locales: ["ja"] }` を足す（ローカルで確認。既存の English の記事の公開ページはそのまま表示された） |
+| 記事の「執筆者」の候補が空 | 候補は、管理画面の「執筆者」（Bylines）で登録した人だけ。まず登録があるかを見る。「ユーザー」から選ぶ「投稿者」とは別の欄で、「投稿者」は最初の保存の後に出る |
 | 新規の記事で、公開と予約公開の欄が出ない | 「下書きを保存」を一度押すと出る |
 
 ## 確認を取ってから行うこと
