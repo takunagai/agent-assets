@@ -174,7 +174,7 @@ base = duotone(bg, ink=(30, 40, 90), paper=(245, 242, 235))   # RGBA で返る
 ```bash
 uv run -q <skills>/gen-nanobanana-images/scripts/generate_image.py \
   -p "<英語プロンプト（本文 + 汎用サフィックス + no-text）>" \
-  -m pro -a <カード比率> -s 2K -o ~/Downloads/<project>/bg
+  -m nb3 -a <カード比率> -s 2K -o ~/Downloads/<project>/bg
 ```
 
 `-a`（アスペクト比）は `card-specs.md` の背景アスペクト比表に合わせる:
