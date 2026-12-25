@@ -71,20 +71,37 @@ DEBUG_PATTERN='console\.(log|debug)|debugger;|var_dump|(^|[^[:alnum:]_.])(print\
 
 SECRET_FILES=""
 DEBUG_FILES=""
+# 調べられなかったファイルを「問題なし」に数えない（バイナリ、UTF-16 など行として読めないもの、差分の取得の失敗）
+UNSCANNED_FILES=""
 while IFS= read -r -d '' file; do
-    added=$(git -C "$ROOT" diff --cached -U0 --no-color --no-ext-diff -- ":(literal)$file" |
-        sed -n -e '/^+++ /d' -e 's/^+//p')
+    if ! numstat=$(git -C "$ROOT" diff --cached --numstat --no-ext-diff -- ":(literal)$file") ||
+        ! diff_text=$(git -C "$ROOT" diff --cached -U0 --text --no-textconv --no-color --no-ext-diff -- ":(literal)$file"); then
+        UNSCANNED_FILES="$UNSCANNED_FILES    - $file"$'\n'
+        continue
+    fi
+    # git がバイナリと判定したファイルは、numstat の行数が "-" になる
+    case "$numstat" in
+        -*) UNSCANNED_FILES="$UNSCANNED_FILES    - $file"$'\n'; continue ;;
+    esac
+    # ロケールに左右されないよう、バイト単位で調べる
+    added=$(LC_ALL=C sed -n -e '/^+++ /d' -e 's/^+//p' <<<"$diff_text")
     [ -n "$added" ] || continue
-    if grep -qiE "$SECRET_PATTERN" <<<"$added"; then SECRET_FILES="$SECRET_FILES    - $file"$'\n'; fi
-    if grep -qE "$DEBUG_PATTERN" <<<"$added"; then DEBUG_FILES="$DEBUG_FILES    - $file"$'\n'; fi
+    if LC_ALL=C grep -aqiE "$SECRET_PATTERN" <<<"$added"; then SECRET_FILES="$SECRET_FILES    - $file"$'\n'; fi
+    if LC_ALL=C grep -aqE "$DEBUG_PATTERN" <<<"$added"; then DEBUG_FILES="$DEBUG_FILES    - $file"$'\n'; fi
 done < <(git -C "$ROOT" diff --cached --name-only -z --diff-filter=ACMR)
 
 echo -e "\n${YELLOW}[1/5] ハードコードチェック${NC}"
 if [ -n "$SECRET_FILES" ]; then
     printf '%s' "$SECRET_FILES"
     fail "機密情報らしい記述があります（値は表示していません）"
+elif [ -n "$UNSCANNED_FILES" ]; then
+    ok "調べられたファイルに、既知の形の機密情報は見つかりませんでした"
 else
     ok "既知の形の機密情報は見つかりませんでした"
+fi
+if [ -n "$UNSCANNED_FILES" ]; then
+    printf '%s' "$UNSCANNED_FILES"
+    warn "上のファイルは中身を調べられませんでした（バイナリなど）。入れてよい内容かを人が確かめてください"
 fi
 
 echo -e "\n${YELLOW}[2/5] デバッグコードチェック${NC}"
