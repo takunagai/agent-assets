@@ -86,6 +86,8 @@ D1 と R2 は、無ければ最初の `cf deploy` が名前で作る（`--provis
 3. 生成された `cloudflare.config.ts` のバインディング名・Cron・`entrypoint` が、元の設定と同じかを見比べる
 4. `pnpm build` を通し、`pnpm exec emdash doctor` の `scheduler wiring` が通ることを確かめる
 
+ローカルの D1 は、`.wrangler/state/v3` を `.cloudflare/state/v3` に写しただけでは記事が空に見える（ファイル名の作り方が、14 は binding 名、15 は D1 の名前に変わったためと見られる）。dev を止め、`v3/d1/miniflare-D1DatabaseObject/` の古い `<64 桁>.sqlite`（`-shm`・`-wal` も一緒に）を、`pnpm dev` で一度開いて作られる新しいファイルの名前に変えると読める。`cp -R` は、写す先のフォルダが既にあると入れ子に写す。
+
 アダプターのエラー文は `cf migrate --bundler vite` を案内するが、cf 1.3.0 に `--bundler` は無く、付けると失敗した（2026-12-24 に実行して確認）。
 
 ## Worker の入口
@@ -100,7 +102,7 @@ export {
 } from "@emdash-cms/cloudflare/worker";
 ```
 
-`export { default, PluginBridge }` の古い形も動くが、予約公開のときに Workers Cache を消せない。`EmDashWorker` に替える。
+`export { default, PluginBridge }` の古い形も動くが、予約公開のときに Workers Cache を消せない。`EmDashWorker` に替える。`EmDashWorker` を入口にした本番では、予約公開が予約の時刻から 11 秒以内に一覧と記事のページに出て、それまで `HIT` だった一覧と 404 のキャッシュも同時に消えた（2026-12-25 確認）。
 
 自前の処理を足すときは、`EmDashWorker` を継承する。
 
@@ -145,6 +147,7 @@ export default class extends EmDashWorker {
 - 公開ページのルートすべてに規則を付ける。規則が無くても `cacheHint` があるだけで、既定の 2 時間ためられることがある
 - `/[...slug]` の規則は `/_emdash/` にも当たるので付けない
 - ログイン中の編集者にも、ためたページが返る。編集ツールバーを使うなら `emdash({ toolbar: "client" })`
+- 1.6.0 から、存在しない記事の 404 も 60 秒キャッシュされる。`routeRules` のタグが付いていれば、公開した時点で消える
 - セットアップ前に開いた空のページが残ることがある。初期データを入れたら `emdash cache invalidate --all` で消す
 
 ## 画像とメディア
@@ -174,9 +177,11 @@ export default class extends EmDashWorker {
 
 EmDash 自身のテーブルの変更（コアマイグレーション）は、既定の `auto` では新しい版の最初のリクエストで適用される。大きなものは Worker では適用されず、`emdash migrate` を実行するまで 503 を返す。前にしか進まない。
 
-1. デプロイの前に状態を見る: `pnpm build` の後、`pnpm exec emdash migrate --status --cloudflare-config cloudflare.config.ts`（14 は `--wrangler-config wrangler.jsonc`）。D1 では対象の指定が必須
+1. デプロイの前に状態を見る: `pnpm build` の後、`pnpm exec emdash migrate --status --cloudflare-config cloudflare.config.ts`（14 は `--wrangler-config wrangler.jsonc`）。D1 では対象の指定が必須。このコマンドは `CLOUDFLARE_API_TOKEN` が要る。無いときは、ログイン済みの wrangler か cf で `SELECT name FROM _emdash_migrations ORDER BY name` を読み、`.emdash/migrations.json` の一覧と比べる
 2. 適用待ちがあれば、復元点を作る。D1 の Time Travel は、Free で 7 日、Paid で 30 日まで戻せる。R2 と暗号化キーは戻らない
 3. 適用はユーザーの承認を得てから。CI で確実に先に流すなら [core-migrations](https://docs.emdashcms.com/deployment/core-migrations/) を読む
+
+1.3.1 から 1.8.0 では、マイグレーション後の DB でも 1.3.1 のコードが動いた（ローカルの写しで、表示・編集・公開まで）ので、コードだけを巻き戻せる。ほかの版の組み合わせでは、先に手元の写しで試す。
 
 手元に SQL を残すとき、検索を有効にしたサイトでは `wrangler d1 export --remote` をそのまま使えない（FTS5 の仮想テーブルで失敗する）。公式の [Create an offsite D1 dump](https://docs.emdashcms.com/guides/backups/#create-an-offsite-d1-dump) の手順で、4 ファイルに分ける。書き出しにはユーザー情報が入るので、リポジトリの外に置く。
 

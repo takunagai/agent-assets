@@ -64,6 +64,8 @@ v15 にしたら、Workers Builds の設定（Worker の Settings → Build）�
 | Deploy command | `npx cf deploy --prebuilt` |
 | Preview command | `npx cf previews deploy` |
 
+`astro build` を呼ぶ `pnpm build` のままでも配備できます。アダプター 15 + cf 1.4.0 の実ビルドと Workers Builds からの本番の配備は、2026-12-25 に確認しました。v14 からの移行では、`cf migrate` が頼んでいないファイルも書き換えるので、差分を確かめてください（`references/v14-wrangler.md`）。
+
 ### モード B の注意
 
 - 初回は `npx cf auth login` でサインインします。wrangler のログインは引き継がれません
@@ -81,7 +83,7 @@ v15 にしたら、Workers Builds の設定（Worker の Settings → Build）�
 ## 変数と secret
 
 - 公開してよい値は `cloudflare.config.ts` に書きます。**ダッシュボードだけで足した平文の変数は、`cf` の配備で上書きされます**（wrangler の `keep_vars` に当たる設定はありません）
-- secret の値は、本人が `npx cf workers secrets update <KEY> --worker <名前>` で入力します。スキルは実行しません
+- secret の値は、本人が `npx cf workers secrets update <KEY> --worker <名前>` で入力します。スキルは実行しません。先に `npx cf auth login` が要ります。新しい値は、その場で本番に出ます
 - サーバー側で `import.meta.env` を使うと、値がビルド時に固定されます。`cloudflare:workers` の `env` か `astro:env/server` を使います
 
 ---

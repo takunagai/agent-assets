@@ -51,13 +51,15 @@ npx wrangler preview --name <名前>
 1. 作業ツリーを空にする（変更があると `cf migrate` は書き込まない）
 2. `npx cf@latest migrate --dry-run` で、変わるファイルと宿題を見る。宿題が残る間は終了コードが 1 になるが、失敗ではない
 3. `npx cf@latest migrate` を実行する。アダプターのエラーが勧める `--bundler vite` は、cf 1.4.0 には無い
+   - 頼んでいない所も書き換わる: `package.json` と `tsconfig.json` の字下げがタブからスペース 2 つになり、`@cloudflare/vite-plugin` と `generate-types` スクリプトが足され、`.gitignore` に追記される。版は `^` 付き。`cloudflare.config.ts` だけを残してほかは `git checkout` で戻し、依存を入れ直すと差分が小さい。`@cloudflare/vite-plugin` は入れなくても `astro build` と `cf deploy --prebuilt --dry-run` が通った（2026-12-25）
+   - 既存の D1・R2・KV は引き継がれる。cf は稼働中の Worker の同じ binding を引き継ぎ、無ければ同じ名前のものを探し、それも無いときだけ作る。アダプターが足す KV（`SESSION`）は名前を持たないので、binding の引き継ぎでつながる（本番で前の版と ID まで同じと確認）。`--dry-run` は API を呼ばないので、つながる先は分からない（SKILL.md の「反映の確認」で比べる）
 4. astro を 7.5 以上、`@astrojs/cloudflare` を 15 に上げ、wrangler を依存から外す
 5. `cloudflare.config.ts` の TODO を直して `throw` を消す。よくある宿題は次のとおり
    - `assets.directory`: 書かない（アダプターが決める）
    - `keep_vars`: 書かない。ダッシュボードの平文の変数を `bindings.text()` で書き写す
    - `compatibilityDate`: `2026-08-04` 以降にする
    - Durable Objects の `migrations`: `worker.exports` に書き直す
-6. `package.json` の `wrangler ...` を `cf ...` に、CI の `CLOUDFLARE_ENV` と `--env` を `--mode` に置き換える。`.gitignore` に `.cloudflare/` を足す
+6. `package.json` の `wrangler ...` を `cf ...` に、CI の `CLOUDFLARE_ENV` と `--env` を `--mode` に置き換える。`.gitignore` に `.cloudflare/` を足す。型は `.cloudflare/types/index.d.ts` に作られるので、CI で `astro build` より前に型検査をするなら、`check` の最初で `cf workers types` を走らせる
 7. `npx cf build` と `npx cf deploy --prebuilt --dry-run` を通す
 8. 本番ブランチへ入れる直前に、Workers Builds の 3 つのコマンドを SKILL.md の表の値に変える（本人が行う）。先に変えると v14 のビルドが、後だと v15 のビルドが失敗する
 9. 1 回配備して確かめてから、`wrangler.jsonc` を消す

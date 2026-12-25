@@ -27,6 +27,7 @@ export default defineConfig({
 ```
 
 - **ダッシュボードで足した平文の変数は、次の `cf deploy` で上書きされる。** `cf` に `keep_vars` に当たる設定は無いので、`cloudflare.config.ts` に書く。secret は、設定に書いていなくても配備で消えない
+- `bindings.secret()` で名前を宣言すると、手書きの型が要らなくなる。`.dev.vars` が無いローカルでは、dev のログに `Missing required secrets` の警告が出るが、動く
 - 平文の変数と同じ名前の secret があると、変数が secret を置き換えて消す。名前を重ねない
 - 秘密の値を、会話・コミット・PR・ログに載せない。マスク表示も使わず、キー名と有無だけを書く
 
@@ -38,7 +39,9 @@ export default defineConfig({
 npx cf workers secrets update <KEY> --worker <Worker 名>
 ```
 
-種類（`secret_text`）を選び、入力待ちになってから値を貼って Enter を押す。入力は伏せ字になる。値をコマンドに書いたり、パイプで渡したりしない。本番の Worker にすぐ反映されるものとして扱う。
+先に `npx cf auth login` が要る。種類を聞かれたら `secret_text` を選ぶ（`secret_key` は暗号処理用の鍵）。入力待ちになってから値を貼って Enter を押す。入力は伏せ字になる。値をコマンドに書いたり、パイプで渡したりしない。
+
+新しい値を入れると、その場で新しい版ができて本番に出る（deployments の `workers/triggered_by` は `secret`）。`delete` も新しい版を出す。前と同じ値を入れ直すと、成功と表示されるが新しい版はできない（2026-12-25 確認）。
 
 登録済みかどうかは `npx cf workers secrets list --worker <Worker 名>` の名前で見る。
 

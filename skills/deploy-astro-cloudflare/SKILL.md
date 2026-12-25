@@ -8,7 +8,7 @@ description: "Astro 7.5+ と @astrojs/cloudflare v15（cf CLI・cloudflare.confi
 
 `@astrojs/cloudflare` を使う Astro プロジェクトを Cloudflare Workers へ配備する。プリフライト、配備、反映の確認、ロールバックまでを扱う。
 
-基準の版（2026-12-24 確認）: astro 7.5.3 / `@astrojs/cloudflare` 15.0.0 / cf 1.4.0。v15 で設定ファイルと CLI が変わった。
+基準の版（2026-12-24 確認）: astro 7.5.3 / `@astrojs/cloudflare` 15.0.0 / cf 1.4.0。v15 で設定ファイルと CLI が変わった。2026-12-25 に、アダプター 15 + cf 1.4.0 の実ビルドと Workers Builds からの本番の配備を確認した。
 
 | | v15（本則） | v14（互換） |
 |---|---|---|
@@ -82,7 +82,7 @@ Workers Builds 側のコマンドが構成と合っていることを、v15 に�
 
 | 項目 | v15 での値 |
 |---|---|
-| Build command | `npx cf build`（lint・テストを挟むなら `package.json` のスクリプトにまとめ、その中で `cf build` を呼ぶ） |
+| Build command | `npx cf build`（lint・テストを挟むなら `package.json` のスクリプトにまとめ、その中で `cf build` を呼ぶ）。`astro build` を呼ぶ `pnpm build` のままでも配備できた |
 | Deploy command | `npx cf deploy --prebuilt` |
 | Preview command | `npx cf previews deploy` |
 
@@ -153,6 +153,8 @@ npx cf previews deploy --preview-name <名前>
    curl -sL -o /dev/null -w '%{http_code}\n' "https://<本番ドメイン>/<変更したパス>?v=$(date +%s)"
    ```
 
+3. バインディングが変わりうる配備（v15 への移行など）では、前後の版を API（`GET /accounts/{account_id}/workers/scripts/{name}/versions/{version_id}`）で読み、`resources.bindings` の種類・名前・ID が同じかどうかだけを出す
+
 - 直後は、新しいファイルが 404 になったり古い HTML が返ったりする。10 秒おきに 1 分ほど見直し、それでも変わらなければ失敗として調べる
 - `-L` を付ける。末尾スラッシュへの転送（307）は失敗ではない
 - 進まないときは、Worker の Deployments → View build history でビルドログを見る
@@ -167,7 +169,8 @@ npx cf workers deployments create --worker <名前> --strategy percentage \
   --versions '[{"version_id":"<VERSION_ID>","percentage":100}]'
 ```
 
-- ダッシュボードの Deployments からも戻せる
+- ダッシュボードの Deployments からも戻せる（2026-12-25 確認）。一覧はコミット番号でなく版の番号（先頭 8 桁）で並ぶ。binding・Cron・workers.dev の設定は変わらなかった
+- ダッシュボードで戻した後でも、Workers Builds の `npx cf deploy --prebuilt` は止まらずに通った（ビルドの再試行で確認）
 - 戻るのはコードと静的ファイルだけ。D1 や KV のデータ、スキーマは戻らない
 - Workers Builds を使っているなら、原因のコミットも直す。直さないと、次の push で同じ問題が本番に出る
 

@@ -12,6 +12,7 @@ v14 + wrangler 構成に固有の症状は `v14-wrangler.md`。
 | `no root config found at .../.cloudflare/output/v1/config.json` | `--prebuilt` の対象が無い。先に `npx cf build` |
 | `This build output is for a Preview` | プレビュー用の出力が残っている。本番へ出すなら `npx cf build` をやり直す |
 | `More than one account available` | `CLOUDFLARE_ACCOUNT_ID` か `accountId` でアカウントを決める |
+| `wrangler.jsonc` を消した後、`wrangler` のコマンドが対象の Worker を見つけない | `--name <Worker名>` を付ける |
 | 認証エラー | 本人が `npx cf auth login`。CI は `CLOUDFLARE_API_TOKEN` |
 | 配備の後に変数が消えた | ダッシュボードだけにあった平文の変数。`cloudflare.config.ts` へ移す（`secrets-and-env.md`） |
 | Workers Builds が失敗する | Worker の Deployments → View build history を見る。v15 にした直後なら、Build・Deploy・Preview の各コマンドが wrangler のままでないかを先に見る |
