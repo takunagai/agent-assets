@@ -157,9 +157,9 @@ cp ~/.claude/skills/gen-lifestyle-images/presets/example.md \
 
 | キー | デフォルト | 説明 |
 |------|-----------|------|
-| `model` | `"flash2"` | 画像生成モデル（`flash` / `flash2` / `pro`） |
+| `model` | `"nb3"` | 画像生成モデル（`nb3` / `pro` / `lite`。`flash2` は `nb3` の別名） |
 | `aspect_ratio` | `"3:2"` | アスペクト比 |
-| `image_size` | `"2K"` | 解像度（`512px` / `1K` / `2K` / `4K`） |
+| `image_size` | `"2K"` | 解像度（nb3: `1K` / `2K` / `4K` / `8K`、pro: `4K` まで、lite: `1K` のみ） |
 | `timeout` | `180` | 生成タイムアウト秒数 |
 | `jpeg_quality` | `92` | JPEG 変換時の品質（1-100） |
 | `scene_type_ratio` | `{0.6, 0.2, 0.2}` | 自動選定時のシーンタイプ比率 |
