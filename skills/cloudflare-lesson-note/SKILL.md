@@ -42,7 +42,7 @@ CURRICULUM.md の該当セクションを読み、到達目標と正式タイト
 
 ### Step 2: ノートの構成
 
-以下のテンプレートに従って Markdown ファイルを生成する。frontmatter は既存ノートの構造に一致させる（`curriculum` と `verified` を含む）。
+以下のテンプレートに従って Markdown ファイルを生成する。frontmatter は下の雛形に従う（`curriculum` と `verified` を含む）。既存ノートに `date` があっても、新しいノートの日付は `created` にする。
 
 ```markdown
 ---
@@ -54,7 +54,7 @@ phase: N
 section: "N-N"
 curriculum: 2026-07
 title: "<セクションタイトル>"
-date: YYYY-MM-DD
+created: YYYY-MM-DD
 verified: YYYY-MM-DD
 status: completed
 ---

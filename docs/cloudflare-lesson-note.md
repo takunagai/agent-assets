@@ -104,7 +104,7 @@ Cloudflare 学習セッションの途中・終了時に、保存を依頼する
 | 本文構成 | リード文 → 見出しごとの本文 → まとめ → Q&A 要約 |
 | 進捗更新 | `<VAULT>/Dashboard.md`（チェックリスト・完了表・進捗バー・現在地） |
 
-frontmatter には `tags` / `phase` / `section` / `curriculum` / `title` / `date` / `verified` / `status` を含みます。`verified` は授業中に公式情報（retrieval）で検証した日付です。Q&A は質問の要旨と回答の核心（3〜5 行）に凝縮されます。
+frontmatter には `tags` / `phase` / `section` / `curriculum` / `title` / `created` / `verified` / `status` を含みます。`verified` は授業中に公式情報（retrieval）で検証した日付です。Q&A は質問の要旨と回答の核心（3〜5 行）に凝縮されます。
 
 画像を添える場合は `<VAULT>/assets/` に置き、本文からは `![[<セクション番号>-<内容>.png]]` で埋め込みます（例: `![[2-1-wrangler-lifecycle.png]]`）。ASCII 図は本文にそのまま残します（画像化は必須ではありません）。
 
